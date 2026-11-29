@@ -1,0 +1,11 @@
+From: "PayPal Security" <service@paypal.com>
+Reply-To: support@paypa1-secure.example
+To: you@example.com
+Subject: Your account has been suspended
+Date: Fri, 27 Nov 2026 10:15:00 -0800
+Message-ID: <a1b2c3@paypa1-secure.example>
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+Your account has been suspended. Verify your password within 24 hours:
+https://paypa1-secure.example/login

@@ -11,6 +11,8 @@ import com.gabriel.phishingagent.entity.InvokedBy;
 import com.gabriel.phishingagent.entity.RiskLevel;
 import com.gabriel.phishingagent.exception.AnalysisNotFoundException;
 import com.gabriel.phishingagent.service.AnalysisQueryService;
+import com.gabriel.phishingagent.service.EmailAnalysisService;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
@@ -41,6 +43,9 @@ class AnalysisControllerTest {
 
     @MockitoBean
     private AnalysisQueryService analysisQueryService;
+
+        @MockitoBean
+    private EmailAnalysisService emailAnalysisService;
 
     @Test
     void listsHistory() throws Exception {

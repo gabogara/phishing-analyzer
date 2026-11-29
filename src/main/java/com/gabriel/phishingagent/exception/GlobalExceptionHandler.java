@@ -28,4 +28,11 @@ public class GlobalExceptionHandler extends ResponseEntityExceptionHandler {
         problem.setTitle("Internal error");
         return problem;
     }
+
+    @ExceptionHandler(InvalidEmailFileException.class)
+    public ProblemDetail handleInvalidEmailFile(InvalidEmailFileException ex) {
+        ProblemDetail problem = ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, ex.getMessage());
+        problem.setTitle("Invalid email file");
+        return problem;
+    }
 }

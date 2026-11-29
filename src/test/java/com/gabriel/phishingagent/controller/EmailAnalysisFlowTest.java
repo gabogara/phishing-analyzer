@@ -1,0 +1,86 @@
+package com.gabriel.phishingagent.controller;
+
+import com.gabriel.phishingagent.config.ApiKeyFilter;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.core.io.ClassPathResource;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.nio.charset.StandardCharsets;
+
+import static org.hamcrest.Matchers.hasSize;
+import static org.hamcrest.Matchers.matchesPattern;
+import static org.hamcrest.Matchers.startsWith;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+/*
+ Full flow with the real database: upload -> parse -> analysis saved -> response.
+ @Transactional rolls everything back after each test.
+ */
+
+@SpringBootTest
+@AutoConfigureMockMvc
+@Transactional
+@TestPropertySource(properties = "app.security.api-key=" + EmailAnalysisFlowTest.API_KEY)
+class EmailAnalysisFlowTest {
+
+    static final String API_KEY = "test-key";
+
+    @Autowired
+    private MockMvc mockMvc;
+
+    @Test
+    void validEmailIsAnalyzedAndSaved() throws Exception {
+        byte[] content = new ClassPathResource("emails/simple-phishing.eml").getContentAsByteArray();
+        MockMultipartFile file = new MockMultipartFile("file", "simple-phishing.eml", "message/rfc822", content);
+
+        mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isCreated())
+                .andExpect(header().string("Location", startsWith("/api/analyses/")))
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.subject").value("Your account has been suspended"))
+                .andExpect(jsonPath("$.sha256").value(matchesPattern("[0-9a-f]{64}")))
+                // No check runs yet: RiskPolicy counts all six as failed
+                .andExpect(jsonPath("$.riskLevel").value("INCONCLUSIVE"))
+                .andExpect(jsonPath("$.coverage").value("PARTIAL"))
+                .andExpect(jsonPath("$.findings.limitations", hasSize(6)));
+    }
+
+    @Test
+    void rejectsWrongExtension() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "invoice.pdf", "application/pdf",
+                "From: a@example.com\n\nBody".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid email file"))
+                .andExpect(jsonPath("$.detail").value("Only .eml files are accepted"));
+    }
+
+    @Test
+    void rejectsEmptyFile() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "empty.eml", "message/rfc822", new byte[0]);
+
+        mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.detail").value("The file is empty"));
+    }
+
+    @Test
+    void rejectsFileWithoutEmailHeaders() throws Exception {
+        MockMultipartFile file = new MockMultipartFile("file", "notes.eml", "message/rfc822",
+                "just some random text\n".getBytes(StandardCharsets.UTF_8));
+
+        mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.title").value("Invalid email file"));
+    }
+}
