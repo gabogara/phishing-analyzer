@@ -9,6 +9,9 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 
 import java.util.function.Supplier;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.util.concurrent.atomic.AtomicReference;
 
 @Slf4j
 @Service
@@ -18,6 +21,7 @@ public class ToolCallLog {
     static final int MAX_INPUT_LENGTH = 2_000;
     static final int MAX_OUTPUT_LENGTH = 20_000;
     static final String TRUNCATION_MARKER = "...[truncated]";
+    private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final ToolCallRepository toolCallRepository;
 
@@ -59,5 +63,22 @@ public class ToolCallLog {
             return text;
         }
         return text.substring(0, maxLength - TRUNCATION_MARKER.length()) + TRUNCATION_MARKER;
+    }
+
+    /*
+     Runs a tool that returns a Java object: the object is stored as JSON in tool_call
+     and returned to the caller. It goes through the same safe point as run().
+     */
+    public <T> ToolRun<T> runJson(Long analysisId, String toolName, InvokedBy invokedBy,
+                                  String input, Supplier<T> tool) {
+        AtomicReference<T> value = new AtomicReference<>();
+
+        ToolCallResult result = run(analysisId, toolName, invokedBy, input, () -> {
+            T computed = tool.get();
+            value.set(computed);
+            return JSON.writeValueAsString(computed);
+        });
+
+        return new ToolRun<>(result, result.success() ? value.get() : null);
     }
 }

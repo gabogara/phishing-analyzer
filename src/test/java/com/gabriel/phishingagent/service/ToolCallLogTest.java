@@ -93,4 +93,28 @@ class ToolCallLogTest {
         verify(toolCallRepository).save(captor.capture());
         return captor.getValue();
     }
+
+        record Sample(String name, int count) {
+    }
+
+    @Test
+    void runJsonStoresTheObjectAsJsonAndReturnsIt() {
+        ToolRun<Sample> run = toolCallLog.runJson(1L, "headerAnalysis", InvokedBy.SYSTEM, null,
+                () -> new Sample("headers", 2));
+
+        assertThat(run.succeeded()).isTrue();
+        assertThat(run.value().count()).isEqualTo(2);
+        assertThat(capturedToolCall().getOutput()).isEqualTo("{\"name\":\"headers\",\"count\":2}");
+    }
+
+    @Test
+    void runJsonReturnsNoValueWhenTheToolFails() {
+        ToolRun<Sample> run = toolCallLog.runJson(1L, "headerAnalysis", InvokedBy.SYSTEM, null, () -> {
+            throw new IllegalStateException("Could not read the email headers");
+        });
+
+        assertThat(run.succeeded()).isFalse();
+        assertThat(run.value()).isNull();
+        assertThat(capturedToolCall().getError()).isEqualTo("IllegalStateException: Could not read the email headers");
+    }
 }
