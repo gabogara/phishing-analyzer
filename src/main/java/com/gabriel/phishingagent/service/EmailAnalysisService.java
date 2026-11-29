@@ -16,6 +16,8 @@ import com.gabriel.phishingagent.risk.RiskAssessment;
 import com.gabriel.phishingagent.risk.RiskPolicy;
 import com.gabriel.phishingagent.tool.HeaderAnalyzer;
 import com.gabriel.phishingagent.tool.HeaderReport;
+import com.gabriel.phishingagent.tool.LinkExtractor;
+import com.gabriel.phishingagent.tool.LinkReport;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -39,7 +41,9 @@ import java.util.Map;
 @RequiredArgsConstructor
 public class EmailAnalysisService {
 
-    // Own mapper (Jackson 3), as agreed: no Jackson 2 ObjectMapper bean is injected
+    // Our own Jackson 3 mapper to turn findings into JSON text.
+    // Spring Boot 4 uses Jackson 3 (package tools.jackson); 
+    // the old Jackson 2 ObjectMapper is not available as a bean.
     private static final JsonMapper JSON = JsonMapper.builder().build();
 
     private final EmlParser emlParser;
@@ -48,6 +52,7 @@ public class EmailAnalysisService {
     private final AnalysisQueryService analysisQueryService;
     private final ToolCallLog toolCallLog;
     private final HeaderAnalyzer headerAnalyzer;
+    private final LinkExtractor linkExtractor;
 
     public AnalysisDetailResponse analyze(String filename, byte[] content) {
         // 1. Invalid files are rejected here with 400, before any analysis exists
@@ -68,12 +73,20 @@ public class EmailAnalysisService {
             ToolRun<HeaderReport> headers = toolCallLog.runJson(analysis.getId(),
                     RequiredCheck.HEADER_ANALYSIS.toolName(), InvokedBy.SYSTEM, null,
                     () -> headerAnalyzer.analyze(email.message()));
-            checkStatuses.put(RequiredCheck.HEADER_ANALYSIS,
-                    headers.succeeded() ? CheckStatus.SUCCEEDED : CheckStatus.FAILED);
+            checkStatuses.put(RequiredCheck.HEADER_ANALYSIS, statusOf(headers));
             if (headers.succeeded()) {
                 findings.addAll(headerAnalyzer.findings(headers.value(), headers.call().toolCallId()));
             }
-            // extractLinks, bodyText and the domain checks come next
+
+            ToolRun<LinkReport> links = toolCallLog.runJson(analysis.getId(),
+                    RequiredCheck.EXTRACT_LINKS.toolName(), InvokedBy.SYSTEM, null,
+                    () -> linkExtractor.analyze(email.message()));
+            checkStatuses.put(RequiredCheck.EXTRACT_LINKS, statusOf(links));
+            if (links.succeeded()) {
+                findings.addAll(linkExtractor.findings(links.value(), links.call().toolCallId()));
+            }
+
+            // bodyText and the domain checks come next
 
             // 4. RiskPolicy decides
             RiskAssessment assessment = riskPolicy.assess(findings, checkStatuses);
@@ -84,6 +97,10 @@ public class EmailAnalysisService {
         }
 
         return analysisQueryService.getDetail(analysis.getId());
+    }
+
+    private static CheckStatus statusOf(ToolRun<?> run) {
+        return run.succeeded() ? CheckStatus.SUCCEEDED : CheckStatus.FAILED;
     }
 
     private void complete(Analysis analysis, List<Finding> findings, RiskAssessment assessment) {

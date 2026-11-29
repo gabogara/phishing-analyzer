@@ -16,6 +16,7 @@ import java.nio.charset.StandardCharsets;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
+import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -49,14 +50,15 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.subject").value("Your account has been suspended"))
                 .andExpect(jsonPath("$.sha256").value(matchesPattern("[0-9a-f]{64}")))
                 
-                // headerAnalysis now runs; extractLinks and reputation (critical) still do not
+                // headerAnalysis and extractLinks run; reputation (critical) does not yet
                 .andExpect(jsonPath("$.riskLevel").value("INCONCLUSIVE"))
                 .andExpect(jsonPath("$.coverage").value("PARTIAL"))
                 .andExpect(jsonPath("$.findings.valid[0].code").value("REPLY_TO_MISMATCH"))
-                .andExpect(jsonPath("$.findings.limitations", hasSize(5)))
-                .andExpect(jsonPath("$.toolCalls", hasSize(1)))
+                .andExpect(jsonPath("$.findings.limitations", hasSize(4)))
+                .andExpect(jsonPath("$.toolCalls", hasSize(2)))
                 .andExpect(jsonPath("$.toolCalls[0].toolName").value("headerAnalysis"))
-                .andExpect(jsonPath("$.toolCalls[0].success").value(true));
+                .andExpect(jsonPath("$.toolCalls[1].toolName").value("extractLinks"))
+                .andExpect(jsonPath("$.toolCalls[1].success").value(true));
     }
 
     @Test
@@ -87,5 +89,17 @@ class EmailAnalysisFlowTest {
         mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid email file"));
+    }
+
+    @Test
+    void htmlEmailProducesLinkFindings() throws Exception {
+        byte[] content = new ClassPathResource("emails/html-phishing.eml").getContentAsByteArray();
+        MockMultipartFile file = new MockMultipartFile("file", "html-phishing.eml", "message/rfc822", content);
+
+        mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.findings.valid[*].code",
+                        containsInAnyOrder("LINK_TEXT_MISMATCH", "URL_SHORTENER")))
+                .andExpect(jsonPath("$.findings.systemPoints").value(30));
     }
 }
