@@ -32,7 +32,7 @@ public class AnalysisQueryService {
         return PageResponse.from(
                 analysisRepository
                         .findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(safePage, safeSize))
-                        .map(AnalysisSummaryResponse::from)
+                        .map(analysis -> AnalysisSummaryResponse.from(analysis))
         );
     }
 
@@ -42,7 +42,7 @@ public class AnalysisQueryService {
 
         List<ToolCallResponse> toolCalls = toolCallRepository.findByAnalysisIdOrderByIdAsc(id)
                 .stream()
-                .map(ToolCallResponse::from)
+                .map(toolCall -> ToolCallResponse.from(toolCall))
                 .toList();
 
         return AnalysisDetailResponse.from(analysis, toolCalls);

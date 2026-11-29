@@ -24,7 +24,7 @@ public class EmlParser {
     public static final long MAX_SIZE_BYTES = 5L * 1024 * 1024;
     static final int MAX_SUBJECT_LENGTH = 998;
 
-    /** A real email has at least one of these headers; a random text file has none. */
+    /* A real email has at least one of these headers; a random text file has none. */
     private static final List<String> IDENTIFYING_HEADERS = List.of("From", "Date", "Subject", "Message-ID");
 
     public ParsedEmail parse(String filename, byte[] content) {

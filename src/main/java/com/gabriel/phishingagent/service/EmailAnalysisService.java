@@ -5,6 +5,7 @@ import com.gabriel.phishingagent.dto.FindingsReport;
 import com.gabriel.phishingagent.entity.Analysis;
 import com.gabriel.phishingagent.entity.AnalysisStatus;
 import com.gabriel.phishingagent.entity.Coverage;
+import com.gabriel.phishingagent.entity.InvokedBy;
 import com.gabriel.phishingagent.entity.RiskLevel;
 import com.gabriel.phishingagent.exception.ErrorMessages;
 import com.gabriel.phishingagent.repository.AnalysisRepository;
@@ -13,6 +14,9 @@ import com.gabriel.phishingagent.risk.Finding;
 import com.gabriel.phishingagent.risk.RequiredCheck;
 import com.gabriel.phishingagent.risk.RiskAssessment;
 import com.gabriel.phishingagent.risk.RiskPolicy;
+import com.gabriel.phishingagent.tool.HeaderAnalyzer;
+import com.gabriel.phishingagent.tool.HeaderReport;
+
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -20,6 +24,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
@@ -41,6 +46,8 @@ public class EmailAnalysisService {
     private final AnalysisRepository analysisRepository;
     private final RiskPolicy riskPolicy;
     private final AnalysisQueryService analysisQueryService;
+    private final ToolCallLog toolCallLog;
+    private final HeaderAnalyzer headerAnalyzer;
 
     public AnalysisDetailResponse analyze(String filename, byte[] content) {
         // 1. Invalid files are rejected here with 400, before any analysis exists
@@ -57,8 +64,16 @@ public class EmailAnalysisService {
             List<Finding> findings = new ArrayList<>();
             Map<RequiredCheck, CheckStatus> checkStatuses = new EnumMap<>(RequiredCheck.class);
 
-            // 3. Required checks (phases E2 to F4) will run here through ToolCallLog.
-            //    None runs yet, so RiskPolicy counts all six as failed: INCONCLUSIVE, PARTIAL.
+            // 3. Required checks, each one through ToolCallLog
+            ToolRun<HeaderReport> headers = toolCallLog.runJson(analysis.getId(),
+                    RequiredCheck.HEADER_ANALYSIS.toolName(), InvokedBy.SYSTEM, null,
+                    () -> headerAnalyzer.analyze(email.message()));
+            checkStatuses.put(RequiredCheck.HEADER_ANALYSIS,
+                    headers.succeeded() ? CheckStatus.SUCCEEDED : CheckStatus.FAILED);
+            if (headers.succeeded()) {
+                findings.addAll(headerAnalyzer.findings(headers.value(), headers.call().toolCallId()));
+            }
+            // extractLinks, bodyText and the domain checks come next
 
             // 4. RiskPolicy decides
             RiskAssessment assessment = riskPolicy.assess(findings, checkStatuses);
@@ -92,13 +107,11 @@ public class EmailAnalysisService {
         analysisRepository.save(analysis);
     }
 
-    /** Deterministic summary written by Java. The AI explanation is added below it in phase G. */
+    /* Deterministic summary written by Java. The AI explanation will be added below it: pending to do. */
     static String summaryFor(RiskAssessment assessment) {
-        String failed = String.join(", ", assessment.failedChecks());
-
         String text = switch (assessment.riskLevel()) {
             case INCONCLUSIVE -> "The risk could not be determined: a critical check did not complete ("
-                    + failed + ").";
+                    + String.join(", ", criticalFailedChecks(assessment)) + ").";
             case LOW -> "No risk signals were found with the available information. "
                     + "LOW risk does not mean the email is safe.";
             case MEDIUM, HIGH -> "Risk " + assessment.riskLevel() + " (" + assessment.riskScore() + " points): "
@@ -106,9 +119,17 @@ public class EmailAnalysisService {
                     + (assessment.floorApplied() ? ", raised to the minimum for a malicious reputation." : ".");
         };
 
-        if (assessment.coverage() == Coverage.PARTIAL && assessment.riskLevel() != RiskLevel.INCONCLUSIVE) {
-            text += " Some information was missing: " + failed + ".";
+        if (assessment.coverage() == Coverage.PARTIAL) {
+            text += " Missing information: " + String.join(", ", assessment.failedChecks()) + ".";
         }
         return text;
+    }
+
+    private static List<String> criticalFailedChecks(RiskAssessment assessment) {
+        return Arrays.stream(RequiredCheck.values())
+                .filter(check -> check.critical())
+                .map(check -> check.toolName())
+                .filter(toolName -> assessment.failedChecks().contains(toolName))
+                .toList();
     }
 }

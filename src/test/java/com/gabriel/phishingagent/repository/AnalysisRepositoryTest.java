@@ -77,7 +77,7 @@ class AnalysisRepositoryTest {
         List<ToolCall> timeline = toolCallRepository.findByAnalysisIdOrderByIdAsc(analysis.getId());
 
         assertThat(timeline)
-                .extracting(ToolCall::getToolName)
+                .extracting(toolCall -> toolCall.getToolName())
                 .containsExactly("headerAnalysis", "extractLinks", "investigateDomain");
         assertThat(timeline.get(2).getInvokedBy()).isEqualTo(InvokedBy.AGENT);
         assertThat(timeline.get(2).getSuccess()).isFalse();
@@ -100,7 +100,7 @@ class AnalysisRepositoryTest {
         Page<Analysis> page = analysisRepository.findAllByOrderByCreatedAtDescIdDesc(PageRequest.of(0, 10));
 
         assertThat(page.getContent())
-                .extracting(Analysis::getId)
+                .extracting(analysis -> analysis.getId())
                 .containsSubsequence(newer.getId(), older.getId());
     }
 

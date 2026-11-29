@@ -34,14 +34,14 @@ public class RiskPolicy {
         // 1. Score. Each code counts once: five mismatched links are one signal, not five.
         //    The individual pieces of evidence stay in tool_call and in the findings JSON.
         Set<FindingCode> codes = findings.stream()
-                .map(Finding::code)
+                .map(finding -> finding.code())
                 .collect(Collectors.toCollection(() -> EnumSet.noneOf(FindingCode.class)));
 
         int systemPoints = sumPoints(codes, FindingSource.SYSTEM);
         int aiPoints = Math.min(sumPoints(codes, FindingSource.AI), AI_POINTS_CAP);
         int rawScore = systemPoints + aiPoints;
 
-        int floor = codes.stream().mapToInt(FindingCode::floor).max().orElse(0);
+        int floor = codes.stream().mapToInt(code -> code.floor()).max().orElse(0);
         boolean floorApplied = floor > rawScore;
         int score = Math.min(Math.max(rawScore, floor), MAX_SCORE);
 
@@ -99,7 +99,7 @@ public class RiskPolicy {
     private static int sumPoints(Set<FindingCode> codes, FindingSource source) {
         return codes.stream()
                 .filter(code -> code.source() == source)
-                .mapToInt(FindingCode::points)
+                .mapToInt(code -> code.points())
                 .sum();
     }
 }

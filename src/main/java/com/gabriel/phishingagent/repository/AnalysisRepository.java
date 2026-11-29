@@ -7,6 +7,6 @@ import org.springframework.data.jpa.repository.JpaRepository;
 
 public interface AnalysisRepository extends JpaRepository<Analysis, Long> {
 
-    /** History: newest first. The id breaks ties when two analyses share the same timestamp. */
+    /* History: newest first. The id breaks ties when two analyses share the same timestamp. */
     Page<Analysis> findAllByOrderByCreatedAtDescIdDesc(Pageable pageable);
 }

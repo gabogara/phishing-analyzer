@@ -44,8 +44,8 @@ public record FindingsReport(
 
     public static FindingsReport from(List<Finding> findings, RiskAssessment assessment) {
         return new FindingsReport(
-                findings.stream().map(FindingEntry::from).toList(),
-                List.of(), // discarded AI findings arrive in phase G
+                findings.stream().map(finding -> FindingEntry.from(finding)).toList(),
+                List.of(), // discarded AI findings: pending to do
                 assessment.failedChecks().stream()
                         .map(name -> name + ": failed or did not run")
                         .toList(),

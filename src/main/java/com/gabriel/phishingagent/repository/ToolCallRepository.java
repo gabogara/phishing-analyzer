@@ -7,6 +7,6 @@ import java.util.List;
 
 public interface ToolCallRepository extends JpaRepository<ToolCall, Long> {
 
-    /** Timeline of one analysis, in execution order. */
+    /* Timeline of one analysis, in execution order. */
     List<ToolCall> findByAnalysisIdOrderByIdAsc(Long analysisId);
 }
