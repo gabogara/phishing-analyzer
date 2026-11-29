@@ -29,7 +29,7 @@ public class HeaderAnalyzer {
     static final String UNKNOWN = "unknown";
 
     private static final Pattern IPV4 = Pattern.compile("(?<![\\d.])(\\d{1,3}(?:\\.\\d{1,3}){3})(?![\\d.])");
-    private static final Pattern DOMAIN_LIKE = Pattern.compile("(?:[a-z0-9-]+\\.)+[a-z]{2,}");
+    static final Pattern DOMAIN_LIKE = Pattern.compile("(?:[a-z0-9-]+\\.)+[a-z]{2,}");
 
     public HeaderReport analyze(MimeMessage message) {
         try {

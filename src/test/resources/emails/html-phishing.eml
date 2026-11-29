@@ -1,0 +1,22 @@
+From: "PayPal" <service@paypal.com>
+To: you@example.com
+Subject: Action required on your account
+Date: Fri, 27 Nov 2026 11:00:00 -0800
+Message-ID: <x9y8z7@paypal.com>
+MIME-Version: 1.0
+Content-Type: multipart/alternative; boundary="SEP1"
+
+--SEP1
+Content-Type: text/plain; charset=UTF-8
+
+Confirm your account: https://paypa1-secure.example/login
+More information: https://bit.ly/3abcdef
+
+--SEP1
+Content-Type: text/html; charset=UTF-8
+
+<p>Confirm your account:
+<a href="https://paypa1-secure.example/login">https://www.paypal.com/signin</a></p>
+<p>More information: <a href="https://bit.ly/3abcdef">bit.ly/3abcdef</a></p>
+<img src="https://tracker.example/open.gif" width="1" height="1">
+--SEP1--
