@@ -20,6 +20,8 @@ import com.gabriel.phishingagent.tool.HeaderAnalyzer;
 import com.gabriel.phishingagent.tool.HeaderReport;
 import com.gabriel.phishingagent.tool.LinkExtractor;
 import com.gabriel.phishingagent.tool.LinkReport;
+import com.gabriel.phishingagent.tool.RdapLookup;
+import com.gabriel.phishingagent.tool.RdapReport;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -56,6 +58,7 @@ public class EmailAnalysisService {
     private final HeaderAnalyzer headerAnalyzer;
     private final LinkExtractor linkExtractor;
     private final BodyTextExtractor bodyTextExtractor;
+    private final RdapLookup rdapLookup;
 
     public AnalysisDetailResponse analyze(String filename, byte[] content) {
         // 1. Invalid files are rejected here with 400, before any analysis exists
@@ -88,12 +91,26 @@ public class EmailAnalysisService {
             if (links.succeeded()) {
                 findings.addAll(linkExtractor.findings(links.value(), links.call().toolCallId()));
             }
-            
+
             ToolRun<BodyTextReport> body = toolCallLog.runJson(analysis.getId(),
                     RequiredCheck.BODY_TEXT.toolName(), InvokedBy.SYSTEM, null,
                     () -> bodyTextExtractor.analyze(email.message(), email.subject()));
             checkStatuses.put(RequiredCheck.BODY_TEXT, statusOf(body));
-            // domain checks come next
+
+            if (links.succeeded()) {
+                String targetHost = links.value().mostSuspiciousHost();
+                if (rdapLookup.appliesTo(targetHost)) {
+                    ToolRun<RdapReport> rdap = toolCallLog.runJson(analysis.getId(),
+                            RequiredCheck.RDAP_LOOKUP.toolName(), InvokedBy.SYSTEM, targetHost,
+                            () -> rdapLookup.lookup(targetHost));
+                    checkStatuses.put(RequiredCheck.RDAP_LOOKUP, statusOf(rdap));
+                    if (rdap.succeeded()) {
+                        findings.addAll(rdapLookup.findings(rdap.value(), rdap.call().toolCallId()));
+                    }
+                } else {
+                    checkStatuses.put(RequiredCheck.RDAP_LOOKUP, CheckStatus.NOT_APPLICABLE);
+                }
+            }
 
             // 4. RiskPolicy decides
             RiskAssessment assessment = riskPolicy.assess(findings, checkStatuses);

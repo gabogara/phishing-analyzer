@@ -1,6 +1,8 @@
 package com.gabriel.phishingagent.controller;
 
 import com.gabriel.phishingagent.config.ApiKeyFilter;
+import com.gabriel.phishingagent.tool.RdapClient;
+
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -8,6 +10,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -17,6 +20,8 @@ import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
 import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -38,6 +43,9 @@ class EmailAnalysisFlowTest {
     @Autowired
     private MockMvc mockMvc;
 
+    @MockitoBean
+    private RdapClient rdapClient;
+
     @Test
     void validEmailIsAnalyzedAndSaved() throws Exception {
         byte[] content = new ClassPathResource("emails/simple-phishing.eml").getContentAsByteArray();
@@ -54,7 +62,8 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.riskLevel").value("INCONCLUSIVE"))
                 .andExpect(jsonPath("$.coverage").value("PARTIAL"))
                 .andExpect(jsonPath("$.findings.valid[0].code").value("REPLY_TO_MISMATCH"))
-                .andExpect(jsonPath("$.findings.limitations", hasSize(3)))
+                .andExpect(jsonPath("$.findings.limitations", hasSize(2)))
+                .andExpect(jsonPath("$.findings.notApplicable", hasItem(containsString("rdapLookup"))))
                 .andExpect(jsonPath("$.toolCalls", hasSize(3)))
                 .andExpect(jsonPath("$.toolCalls[0].toolName").value("headerAnalysis"))
                 .andExpect(jsonPath("$.toolCalls[1].toolName").value("extractLinks"))
