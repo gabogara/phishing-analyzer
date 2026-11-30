@@ -50,15 +50,16 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.subject").value("Your account has been suspended"))
                 .andExpect(jsonPath("$.sha256").value(matchesPattern("[0-9a-f]{64}")))
                 
-                // headerAnalysis and extractLinks run; reputation (critical) does not yet
+                // headerAnalysis, extractLinks and bodyText run; reputation (critical) does not yet
                 .andExpect(jsonPath("$.riskLevel").value("INCONCLUSIVE"))
                 .andExpect(jsonPath("$.coverage").value("PARTIAL"))
                 .andExpect(jsonPath("$.findings.valid[0].code").value("REPLY_TO_MISMATCH"))
-                .andExpect(jsonPath("$.findings.limitations", hasSize(4)))
-                .andExpect(jsonPath("$.toolCalls", hasSize(2)))
+                .andExpect(jsonPath("$.findings.limitations", hasSize(3)))
+                .andExpect(jsonPath("$.toolCalls", hasSize(3)))
                 .andExpect(jsonPath("$.toolCalls[0].toolName").value("headerAnalysis"))
                 .andExpect(jsonPath("$.toolCalls[1].toolName").value("extractLinks"))
-                .andExpect(jsonPath("$.toolCalls[1].success").value(true));
+                .andExpect(jsonPath("$.toolCalls[2].toolName").value("bodyText"))
+                .andExpect(jsonPath("$.toolCalls[2].success").value(true));
     }
 
     @Test

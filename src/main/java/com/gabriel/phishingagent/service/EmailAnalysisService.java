@@ -14,6 +14,8 @@ import com.gabriel.phishingagent.risk.Finding;
 import com.gabriel.phishingagent.risk.RequiredCheck;
 import com.gabriel.phishingagent.risk.RiskAssessment;
 import com.gabriel.phishingagent.risk.RiskPolicy;
+import com.gabriel.phishingagent.tool.BodyTextExtractor;
+import com.gabriel.phishingagent.tool.BodyTextReport;
 import com.gabriel.phishingagent.tool.HeaderAnalyzer;
 import com.gabriel.phishingagent.tool.HeaderReport;
 import com.gabriel.phishingagent.tool.LinkExtractor;
@@ -53,6 +55,7 @@ public class EmailAnalysisService {
     private final ToolCallLog toolCallLog;
     private final HeaderAnalyzer headerAnalyzer;
     private final LinkExtractor linkExtractor;
+    private final BodyTextExtractor bodyTextExtractor;
 
     public AnalysisDetailResponse analyze(String filename, byte[] content) {
         // 1. Invalid files are rejected here with 400, before any analysis exists
@@ -85,8 +88,12 @@ public class EmailAnalysisService {
             if (links.succeeded()) {
                 findings.addAll(linkExtractor.findings(links.value(), links.call().toolCallId()));
             }
-
-            // bodyText and the domain checks come next
+            
+            ToolRun<BodyTextReport> body = toolCallLog.runJson(analysis.getId(),
+                    RequiredCheck.BODY_TEXT.toolName(), InvokedBy.SYSTEM, null,
+                    () -> bodyTextExtractor.analyze(email.message(), email.subject()));
+            checkStatuses.put(RequiredCheck.BODY_TEXT, statusOf(body));
+            // domain checks come next
 
             // 4. RiskPolicy decides
             RiskAssessment assessment = riskPolicy.assess(findings, checkStatuses);
