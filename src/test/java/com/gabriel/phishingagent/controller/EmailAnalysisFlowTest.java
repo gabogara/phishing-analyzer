@@ -15,10 +15,15 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
+import java.time.Duration;
+import java.util.Optional;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
+import static org.hamcrest.Matchers.not;
+import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.containsString;
@@ -111,5 +116,43 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.findings.valid[*].code",
                         containsInAnyOrder("LINK_TEXT_MISMATCH", "URL_SHORTENER")))
                 .andExpect(jsonPath("$.findings.systemPoints").value(30));
+    }
+
+    @Test
+    void oldDomainIsCheckedWithoutFindings() throws Exception {
+        when(rdapClient.fetchDomain("wikipedia.org"))
+                .thenReturn(Optional.of(rdap(Instant.now().minus(Duration.ofDays(9_000)))));
+
+        byte[] content = new ClassPathResource("emails/legit-link.eml").getContentAsByteArray();
+        MockMultipartFile file = new MockMultipartFile("file", "legit-link.eml", "message/rfc822", content);
+
+        mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.toolCalls", hasSize(4)))
+                .andExpect(jsonPath("$.toolCalls[3].toolName").value("rdapLookup"))
+                .andExpect(jsonPath("$.toolCalls[3].input").value("www.wikipedia.org"))
+                .andExpect(jsonPath("$.toolCalls[3].success").value(true))
+                .andExpect(jsonPath("$.findings.valid[*].code", not(hasItem("YOUNG_DOMAIN"))));
+    }
+
+    @Test
+    void youngDomainProducesFindingEndToEnd() throws Exception {
+        when(rdapClient.fetchDomain("wikipedia.org"))
+                .thenReturn(Optional.of(rdap(Instant.now().minus(Duration.ofDays(5)))));
+
+        byte[] content = new ClassPathResource("emails/legit-link.eml").getContentAsByteArray();
+        MockMultipartFile file = new MockMultipartFile("file", "legit-link.eml", "message/rfc822", content);
+
+        mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.toolCalls[3].toolName").value("rdapLookup"))
+                .andExpect(jsonPath("$.findings.valid[*].code", hasItem("YOUNG_DOMAIN")));
+    }
+
+    /* A minimal RDAP answer with only the registration date. */
+    private static String rdap(Instant registeredAt) {
+        return """
+                {"objectClassName":"domain","events":[{"eventAction":"registration","eventDate":"%s"}]}
+                """.formatted(registeredAt);
     }
 }
