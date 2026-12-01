@@ -155,7 +155,30 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.toolCalls[3].success").value(true))
                 .andExpect(jsonPath("$.toolCalls[4].toolName").value("ipInfo"))
                 .andExpect(jsonPath("$.toolCalls[4].success").value(true))
+                .andExpect(jsonPath("$.toolCalls[5].toolName").value("reputation"))
+                .andExpect(jsonPath("$.toolCalls[5].success").value(true))
+                .andExpect(jsonPath("$.riskLevel").value("LOW"))
+                .andExpect(jsonPath("$.coverage").value("FULL"))
                 .andExpect(jsonPath("$.findings.valid[*].code", not(hasItem("YOUNG_DOMAIN"))));
+    }
+
+    @Test
+    void maliciousReputationForcesHighRisk() throws Exception {
+        when(virusTotalClient.fetch("domains", "www.wikipedia.org")).thenReturn(Optional.of("""
+                {"data": {"attributes": {
+                  "last_analysis_stats": {"harmless": 60, "malicious": 14, "suspicious": 2, "undetected": 18, "timeout": 0}
+                }}}
+                """));
+
+        byte[] content = new ClassPathResource("emails/legit-link.eml").getContentAsByteArray();
+        MockMultipartFile file = new MockMultipartFile("file", "legit-link.eml", "message/rfc822", content);
+
+        mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.riskLevel").value("HIGH"))
+                .andExpect(jsonPath("$.riskScore").value(70))
+                .andExpect(jsonPath("$.findings.floorApplied").value(true))
+                .andExpect(jsonPath("$.findings.valid[*].code", hasItem("MALICIOUS_REPUTATION")));
     }
 
     @Test
