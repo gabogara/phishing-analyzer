@@ -2,6 +2,7 @@ package com.gabriel.phishingagent.tool;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
+import com.gabriel.phishingagent.risk.RequiredCheck;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -15,7 +16,7 @@ import java.util.List;
  */
 @Component
 @RequiredArgsConstructor
-public class IpInfoLookup {
+public class IpInfoLookup implements DomainCheck<IpInfoReport> {
 
     static final int MAX_RESOLVED_IPS = 5;
 
@@ -24,7 +25,13 @@ public class IpInfoLookup {
     private final DnsResolver dns;
     private final IpInfoClient client;
 
+    @Override
+    public RequiredCheck requiredCheck() {
+        return RequiredCheck.IP_INFO;
+    }
+
     /* False means NOT_APPLICABLE: there is no public address to ask about. */
+    @Override
     public boolean appliesTo(String host) {
         if (HostRules.isIpv4Literal(host)) {
             return HostRules.isPublicIpv4(HostRules.normalize(host));
@@ -32,6 +39,7 @@ public class IpInfoLookup {
         return HostRules.isDomainName(host);
     }
 
+    @Override
     public IpInfoReport lookup(String host) {
         String normalized = HostRules.normalize(host);
 

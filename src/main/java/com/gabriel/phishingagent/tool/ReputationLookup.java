@@ -4,6 +4,7 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.gabriel.phishingagent.risk.Finding;
 import com.gabriel.phishingagent.risk.FindingCode;
+import com.gabriel.phishingagent.risk.RequiredCheck;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -20,7 +21,7 @@ import java.util.Optional;
  */
 @Component
 @RequiredArgsConstructor
-public class ReputationLookup {
+public class ReputationLookup implements DomainCheck<ReputationReport> {
 
     static final String SOURCE = "VirusTotal";
     // One engine alone is often a false positive; 
@@ -31,7 +32,13 @@ public class ReputationLookup {
 
     private final VirusTotalClient client;
 
+    @Override
+    public RequiredCheck requiredCheck() {
+        return RequiredCheck.REPUTATION;
+    }
+
     /* False means NOT_APPLICABLE: there is no public domain or IP to ask about. */
+    @Override
     public boolean appliesTo(String host) {
         if (HostRules.isIpv4Literal(host)) {
             return HostRules.isPublicIpv4(HostRules.normalize(host));
@@ -39,6 +46,7 @@ public class ReputationLookup {
         return HostRules.isDomainName(host);
     }
 
+    @Override
     public ReputationReport lookup(String host) {
         String id = HostRules.normalize(host);
         String collection = HostRules.isIpv4Literal(id) ? VirusTotalClient.IP_ADDRESSES : VirusTotalClient.DOMAINS;
@@ -65,6 +73,7 @@ public class ReputationLookup {
                 total, lastAnalysis, attributes.reputation());
     }
 
+    @Override
     public List<Finding> findings(ReputationReport report, Long toolCallId) {
         if (report.malicious() < MIN_MALICIOUS_ENGINES) {
             return List.of();

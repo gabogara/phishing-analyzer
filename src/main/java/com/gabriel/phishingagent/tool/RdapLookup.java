@@ -3,6 +3,7 @@ package com.gabriel.phishingagent.tool;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import com.gabriel.phishingagent.risk.Finding;
 import com.gabriel.phishingagent.risk.FindingCode;
+import com.gabriel.phishingagent.risk.RequiredCheck;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 import tools.jackson.databind.json.JsonMapper;
@@ -23,7 +24,7 @@ import java.util.Optional;
  */
 @Component
 @RequiredArgsConstructor
-public class RdapLookup {
+public class RdapLookup implements DomainCheck<RdapReport> {
 
     static final int YOUNG_DOMAIN_DAYS = 30;
     static final int MAX_ATTEMPTS = 3;
@@ -33,12 +34,19 @@ public class RdapLookup {
     private final RdapClient client;
     private final Clock clock;
 
-    /* False means NOT_APPLICABLE: 
+    @Override
+    public RequiredCheck requiredCheck() {
+        return RequiredCheck.RDAP_LOOKUP;
+    }
+
+    /* False means NOT_APPLICABLE:
     there is no registered domain to ask about. */
+    @Override
     public boolean appliesTo(String host) {
         return HostRules.isDomainName(host);
     }
 
+    @Override
     public RdapReport lookup(String host) {
         String domain = HostRules.normalize(host);
         for (String candidate : candidates(domain)) {
@@ -50,6 +58,7 @@ public class RdapLookup {
         throw new IllegalStateException("No RDAP record found for " + domain);
     }
 
+    @Override
     public List<Finding> findings(RdapReport report, Long toolCallId) {
         if (report.ageDays() >= YOUNG_DOMAIN_DAYS) {
             return List.of();
