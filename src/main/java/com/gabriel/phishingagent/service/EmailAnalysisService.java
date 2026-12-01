@@ -6,7 +6,6 @@ import com.gabriel.phishingagent.entity.Analysis;
 import com.gabriel.phishingagent.entity.AnalysisStatus;
 import com.gabriel.phishingagent.entity.Coverage;
 import com.gabriel.phishingagent.entity.InvokedBy;
-import com.gabriel.phishingagent.entity.RiskLevel;
 import com.gabriel.phishingagent.exception.ErrorMessages;
 import com.gabriel.phishingagent.repository.AnalysisRepository;
 import com.gabriel.phishingagent.risk.CheckStatus;
@@ -18,6 +17,8 @@ import com.gabriel.phishingagent.tool.BodyTextExtractor;
 import com.gabriel.phishingagent.tool.BodyTextReport;
 import com.gabriel.phishingagent.tool.HeaderAnalyzer;
 import com.gabriel.phishingagent.tool.HeaderReport;
+import com.gabriel.phishingagent.tool.IpInfoLookup;
+import com.gabriel.phishingagent.tool.IpInfoReport;
 import com.gabriel.phishingagent.tool.LinkExtractor;
 import com.gabriel.phishingagent.tool.LinkReport;
 import com.gabriel.phishingagent.tool.RdapLookup;
@@ -59,6 +60,7 @@ public class EmailAnalysisService {
     private final LinkExtractor linkExtractor;
     private final BodyTextExtractor bodyTextExtractor;
     private final RdapLookup rdapLookup;
+    private final IpInfoLookup ipInfoLookup;
 
     public AnalysisDetailResponse analyze(String filename, byte[] content) {
         // 1. Invalid files are rejected here with 400, before any analysis exists
@@ -109,6 +111,16 @@ public class EmailAnalysisService {
                     }
                 } else {
                     checkStatuses.put(RequiredCheck.RDAP_LOOKUP, CheckStatus.NOT_APPLICABLE);
+                }
+
+                if (ipInfoLookup.appliesTo(targetHost)) {
+                    ToolRun<IpInfoReport> ipInfo = toolCallLog.runJson(analysis.getId(),
+                            RequiredCheck.IP_INFO.toolName(), InvokedBy.SYSTEM, targetHost,
+                            () -> ipInfoLookup.lookup(targetHost));
+                    checkStatuses.put(RequiredCheck.IP_INFO, statusOf(ipInfo));
+                    // ipInfo produces no findings: it is context for the AI and evidence for the reader
+                } else {
+                    checkStatuses.put(RequiredCheck.IP_INFO, CheckStatus.NOT_APPLICABLE);
                 }
             }
 

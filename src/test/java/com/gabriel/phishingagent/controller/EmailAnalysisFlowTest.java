@@ -1,6 +1,8 @@
 package com.gabriel.phishingagent.controller;
 
 import com.gabriel.phishingagent.config.ApiKeyFilter;
+import com.gabriel.phishingagent.tool.DnsResolver;
+import com.gabriel.phishingagent.tool.IpInfoClient;
 import com.gabriel.phishingagent.tool.RdapClient;
 
 import org.junit.jupiter.api.Test;
@@ -51,6 +53,12 @@ class EmailAnalysisFlowTest {
     @MockitoBean
     private RdapClient rdapClient;
 
+    @MockitoBean
+    private DnsResolver dnsResolver;
+
+    @MockitoBean
+    private IpInfoClient ipInfoClient;
+
     @Test
     void validEmailIsAnalyzedAndSaved() throws Exception {
         byte[] content = new ClassPathResource("emails/simple-phishing.eml").getContentAsByteArray();
@@ -67,8 +75,9 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.riskLevel").value("INCONCLUSIVE"))
                 .andExpect(jsonPath("$.coverage").value("PARTIAL"))
                 .andExpect(jsonPath("$.findings.valid[0].code").value("REPLY_TO_MISMATCH"))
-                .andExpect(jsonPath("$.findings.limitations", hasSize(2)))
+                .andExpect(jsonPath("$.findings.limitations", hasSize(1)))
                 .andExpect(jsonPath("$.findings.notApplicable", hasItem(containsString("rdapLookup"))))
+                .andExpect(jsonPath("$.findings.notApplicable", hasItem(containsString("ipInfo"))))
                 .andExpect(jsonPath("$.toolCalls", hasSize(3)))
                 .andExpect(jsonPath("$.toolCalls[0].toolName").value("headerAnalysis"))
                 .andExpect(jsonPath("$.toolCalls[1].toolName").value("extractLinks"))
@@ -128,7 +137,7 @@ class EmailAnalysisFlowTest {
 
         mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.toolCalls", hasSize(4)))
+                .andExpect(jsonPath("$.toolCalls", hasSize(5)))
                 .andExpect(jsonPath("$.toolCalls[3].toolName").value("rdapLookup"))
                 .andExpect(jsonPath("$.toolCalls[3].input").value("www.wikipedia.org"))
                 .andExpect(jsonPath("$.toolCalls[3].success").value(true))
