@@ -196,6 +196,25 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.findings.valid[*].code", hasItem("YOUNG_DOMAIN")));
     }
 
+    @Test
+    void emailWithoutLinksInvestigatesReplyToDomain() throws Exception {
+        when(rdapClient.fetchDomain("payroll-update-zq7x.com"))
+                .thenReturn(Optional.of(rdap(Instant.now().minus(Duration.ofDays(3)))));
+
+        byte[] content = new ClassPathResource("emails/no-link-reply-to.eml").getContentAsByteArray();
+        MockMultipartFile file = new MockMultipartFile("file", "no-link-reply-to.eml", "message/rfc822", content);
+
+        mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.toolCalls[3].toolName").value("rdapLookup"))
+                .andExpect(jsonPath("$.toolCalls[3].input", containsString("payroll-update-zq7x.com")))
+                .andExpect(jsonPath("$.toolCalls[3].input", containsString("\"chosenFrom\":\"REPLY_TO\"")))
+                .andExpect(jsonPath("$.findings.valid[*].code", hasItem("REPLY_TO_MISMATCH")))
+                .andExpect(jsonPath("$.findings.valid[*].code", hasItem("YOUNG_DOMAIN")))
+                .andExpect(jsonPath("$.riskLevel").value("LOW"))
+                .andExpect(jsonPath("$.summary", containsString("Minor risk signals were found")));
+    }
+
     /* A minimal RDAP answer with only the registration date. */
     private static String rdap(Instant registeredAt) {
         return """
