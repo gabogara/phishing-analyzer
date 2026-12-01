@@ -15,16 +15,14 @@ import com.gabriel.phishingagent.risk.RiskAssessment;
 import com.gabriel.phishingagent.risk.RiskPolicy;
 import com.gabriel.phishingagent.tool.BodyTextExtractor;
 import com.gabriel.phishingagent.tool.BodyTextReport;
+import com.gabriel.phishingagent.tool.DomainCheck;
 import com.gabriel.phishingagent.tool.HeaderAnalyzer;
 import com.gabriel.phishingagent.tool.HeaderReport;
 import com.gabriel.phishingagent.tool.IpInfoLookup;
-import com.gabriel.phishingagent.tool.IpInfoReport;
 import com.gabriel.phishingagent.tool.LinkExtractor;
 import com.gabriel.phishingagent.tool.LinkReport;
 import com.gabriel.phishingagent.tool.RdapLookup;
-import com.gabriel.phishingagent.tool.RdapReport;
 import com.gabriel.phishingagent.tool.ReputationLookup;
-import com.gabriel.phishingagent.tool.ReputationReport;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,6 +35,7 @@ import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 /*
  Orchestrates the analysis of one .eml file:
@@ -102,42 +101,22 @@ public class EmailAnalysisService {
                     () -> bodyTextExtractor.analyze(email.message(), email.subject()));
             checkStatuses.put(RequiredCheck.BODY_TEXT, statusOf(body));
 
-            if (links.succeeded()) {
-                String targetHost = links.value().mostSuspiciousHost();
-                if (rdapLookup.appliesTo(targetHost)) {
-                    ToolRun<RdapReport> rdap = toolCallLog.runJson(analysis.getId(),
-                            RequiredCheck.RDAP_LOOKUP.toolName(), InvokedBy.SYSTEM, targetHost,
-                            () -> rdapLookup.lookup(targetHost));
-                    checkStatuses.put(RequiredCheck.RDAP_LOOKUP, statusOf(rdap));
-                    if (rdap.succeeded()) {
-                        findings.addAll(rdapLookup.findings(rdap.value(), rdap.call().toolCallId()));
-                    }
-                } else {
-                    checkStatuses.put(RequiredCheck.RDAP_LOOKUP, CheckStatus.NOT_APPLICABLE);
-                }
+            // Domain checks: investigate one domain chosen from the links or the headers
+            String linkHost = links.succeeded() ? links.value().mostSuspiciousHost() : null;
+            String replyToDomain = headers.succeeded() ? headers.value().replyToDomain() : null;
+            String fromDomain = headers.succeeded() ? headers.value().fromDomain() : null;
 
-                if (ipInfoLookup.appliesTo(targetHost)) {
-                    ToolRun<IpInfoReport> ipInfo = toolCallLog.runJson(analysis.getId(),
-                            RequiredCheck.IP_INFO.toolName(), InvokedBy.SYSTEM, targetHost,
-                            () -> ipInfoLookup.lookup(targetHost));
-                    checkStatuses.put(RequiredCheck.IP_INFO, statusOf(ipInfo));
-                    // ipInfo produces no findings: it is context for the AI and evidence for the reader
-                } else {
-                    checkStatuses.put(RequiredCheck.IP_INFO, CheckStatus.NOT_APPLICABLE);
+            Optional<DomainTarget> target = DomainTarget.choose(linkHost, replyToDomain, fromDomain);
+            if (target.isPresent()) {
+                for (DomainCheck<?> check : domainChecks()) {
+                    runDomainCheck(analysis.getId(), check, target.get(), checkStatuses, findings);
                 }
-
-                if (reputationLookup.appliesTo(targetHost)) {
-                    ToolRun<ReputationReport> reputation = toolCallLog.runJson(analysis.getId(),
-                            RequiredCheck.REPUTATION.toolName(), InvokedBy.SYSTEM, targetHost,
-                            () -> reputationLookup.lookup(targetHost));
-                    checkStatuses.put(RequiredCheck.REPUTATION, statusOf(reputation));
-                    if (reputation.succeeded()) {
-                        findings.addAll(reputationLookup.findings(reputation.value(), reputation.call().toolCallId()));
-                    }
-                } else {
-                    checkStatuses.put(RequiredCheck.REPUTATION, CheckStatus.NOT_APPLICABLE);
-                }
+            } else if (links.succeeded() && headers.succeeded()) {
+                // Both sources worked and found nothing: we know there is no domain to investigate
+                domainChecks().forEach(check ->
+                        checkStatuses.put(check.requiredCheck(), CheckStatus.NOT_APPLICABLE));
             }
+            // Otherwise a source failed and found nothing: the domain checks stay FAILED by default
 
             // 4. RiskPolicy decides
             RiskAssessment assessment = riskPolicy.assess(findings, checkStatuses);
@@ -152,6 +131,28 @@ public class EmailAnalysisService {
 
     private static CheckStatus statusOf(ToolRun<?> run) {
         return run.succeeded() ? CheckStatus.SUCCEEDED : CheckStatus.FAILED;
+    }
+
+    /* Fixed order, so tool_call rows always appear the same way. */
+    private List<DomainCheck<?>> domainChecks() {
+        return List.of(rdapLookup, ipInfoLookup, reputationLookup);
+    }
+
+    /* Runs one domain check: not applicable, or run + record + status + findings. */
+    private <T> void runDomainCheck(Long analysisId, DomainCheck<T> check, DomainTarget target,
+                                    Map<RequiredCheck, CheckStatus> statuses, List<Finding> findings) {
+        RequiredCheck required = check.requiredCheck();
+        if (!check.appliesTo(target.host())) {
+            statuses.put(required, CheckStatus.NOT_APPLICABLE);
+            return;
+        }
+
+        ToolRun<T> run = toolCallLog.runJson(analysisId, required.toolName(), InvokedBy.SYSTEM,
+                JSON.writeValueAsString(target), () -> check.lookup(target.host()));
+        statuses.put(required, statusOf(run));
+        if (run.succeeded()) {
+            findings.addAll(check.findings(run.value(), run.call().toolCallId()));
+        }
     }
 
     private void complete(Analysis analysis, List<Finding> findings, RiskAssessment assessment) {
@@ -180,8 +181,11 @@ public class EmailAnalysisService {
         String text = switch (assessment.riskLevel()) {
             case INCONCLUSIVE -> "The risk could not be determined: a critical check did not complete ("
                     + String.join(", ", criticalFailedChecks(assessment)) + ").";
-            case LOW -> "No risk signals were found with the available information. "
-                    + "LOW risk does not mean the email is safe.";
+            case LOW -> (assessment.riskScore() == 0
+                    ? "No risk signals were found with the available information."
+                    : "Minor risk signals were found (" + assessment.riskScore()
+                            + " points), below the MEDIUM threshold.")
+                    + " LOW risk does not mean the email is safe.";
             case MEDIUM, HIGH -> "Risk " + assessment.riskLevel() + " (" + assessment.riskScore() + " points): "
                     + assessment.systemPoints() + " from Java checks, " + assessment.aiPoints() + " from the AI"
                     + (assessment.floorApplied() ? ", raised to the minimum for a malicious reputation." : ".");
