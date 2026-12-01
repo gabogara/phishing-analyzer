@@ -39,3 +39,5 @@ app:
     timeout: 30s
   ipinfo:
     token: ${IPINFO_TOKEN:}
+  virustotal:
+    api-key: ${VIRUSTOTAL_API_KEY:}
