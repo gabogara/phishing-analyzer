@@ -19,6 +19,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.time.Duration;
+import java.util.List;
 import java.util.Optional;
 
 import static org.hamcrest.Matchers.hasSize;
@@ -129,6 +130,11 @@ class EmailAnalysisFlowTest {
 
     @Test
     void oldDomainIsCheckedWithoutFindings() throws Exception {
+        when(dnsResolver.resolveIpv4("www.wikipedia.org")).thenReturn(List.of("198.35.26.96"));
+        when(ipInfoClient.fetch("198.35.26.96")).thenReturn("""
+                {"asn":"AS14907","as_name":"Wikimedia Foundation Inc.","as_domain":"wikimedia.org",
+                 "country_code":"US","country":"United States"}
+                """);
         when(rdapClient.fetchDomain("wikipedia.org"))
                 .thenReturn(Optional.of(rdap(Instant.now().minus(Duration.ofDays(9_000)))));
 
@@ -141,6 +147,8 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.toolCalls[3].toolName").value("rdapLookup"))
                 .andExpect(jsonPath("$.toolCalls[3].input").value("www.wikipedia.org"))
                 .andExpect(jsonPath("$.toolCalls[3].success").value(true))
+                .andExpect(jsonPath("$.toolCalls[4].toolName").value("ipInfo"))
+                .andExpect(jsonPath("$.toolCalls[4].success").value(true))
                 .andExpect(jsonPath("$.findings.valid[*].code", not(hasItem("YOUNG_DOMAIN"))));
     }
 
