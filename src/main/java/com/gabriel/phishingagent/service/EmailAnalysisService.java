@@ -23,6 +23,8 @@ import com.gabriel.phishingagent.tool.LinkExtractor;
 import com.gabriel.phishingagent.tool.LinkReport;
 import com.gabriel.phishingagent.tool.RdapLookup;
 import com.gabriel.phishingagent.tool.RdapReport;
+import com.gabriel.phishingagent.tool.ReputationLookup;
+import com.gabriel.phishingagent.tool.ReputationReport;
 
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -61,6 +63,7 @@ public class EmailAnalysisService {
     private final BodyTextExtractor bodyTextExtractor;
     private final RdapLookup rdapLookup;
     private final IpInfoLookup ipInfoLookup;
+    private final ReputationLookup reputationLookup;
 
     public AnalysisDetailResponse analyze(String filename, byte[] content) {
         // 1. Invalid files are rejected here with 400, before any analysis exists
@@ -121,6 +124,18 @@ public class EmailAnalysisService {
                     // ipInfo produces no findings: it is context for the AI and evidence for the reader
                 } else {
                     checkStatuses.put(RequiredCheck.IP_INFO, CheckStatus.NOT_APPLICABLE);
+                }
+
+                if (reputationLookup.appliesTo(targetHost)) {
+                    ToolRun<ReputationReport> reputation = toolCallLog.runJson(analysis.getId(),
+                            RequiredCheck.REPUTATION.toolName(), InvokedBy.SYSTEM, targetHost,
+                            () -> reputationLookup.lookup(targetHost));
+                    checkStatuses.put(RequiredCheck.REPUTATION, statusOf(reputation));
+                    if (reputation.succeeded()) {
+                        findings.addAll(reputationLookup.findings(reputation.value(), reputation.call().toolCallId()));
+                    }
+                } else {
+                    checkStatuses.put(RequiredCheck.REPUTATION, CheckStatus.NOT_APPLICABLE);
                 }
             }
 

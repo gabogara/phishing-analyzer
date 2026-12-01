@@ -4,6 +4,7 @@ import com.gabriel.phishingagent.config.ApiKeyFilter;
 import com.gabriel.phishingagent.tool.DnsResolver;
 import com.gabriel.phishingagent.tool.IpInfoClient;
 import com.gabriel.phishingagent.tool.RdapClient;
+import com.gabriel.phishingagent.tool.VirusTotalClient;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -60,6 +61,9 @@ class EmailAnalysisFlowTest {
     @MockitoBean
     private IpInfoClient ipInfoClient;
 
+    @MockitoBean
+    private VirusTotalClient virusTotalClient;
+
     @Test
     void validEmailIsAnalyzedAndSaved() throws Exception {
         byte[] content = new ClassPathResource("emails/simple-phishing.eml").getContentAsByteArray();
@@ -72,11 +76,13 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.subject").value("Your account has been suspended"))
                 .andExpect(jsonPath("$.sha256").value(matchesPattern("[0-9a-f]{64}")))
                 
-                // headerAnalysis, extractLinks and bodyText run; reputation (critical) does not yet
-                .andExpect(jsonPath("$.riskLevel").value("INCONCLUSIVE"))
-                .andExpect(jsonPath("$.coverage").value("PARTIAL"))
+                // The .example host cannot be investigated: rdapLookup, ipInfo and reputation are not applicable
+                .andExpect(jsonPath("$.riskLevel").value("LOW"))
+                .andExpect(jsonPath("$.riskScore").value(10))
+                .andExpect(jsonPath("$.coverage").value("FULL"))
                 .andExpect(jsonPath("$.findings.valid[0].code").value("REPLY_TO_MISMATCH"))
-                .andExpect(jsonPath("$.findings.limitations", hasSize(1)))
+                .andExpect(jsonPath("$.findings.limitations", hasSize(0)))
+                .andExpect(jsonPath("$.findings.notApplicable", hasItem(containsString("reputation"))))
                 .andExpect(jsonPath("$.findings.notApplicable", hasItem(containsString("rdapLookup"))))
                 .andExpect(jsonPath("$.findings.notApplicable", hasItem(containsString("ipInfo"))))
                 .andExpect(jsonPath("$.toolCalls", hasSize(3)))
@@ -143,7 +149,7 @@ class EmailAnalysisFlowTest {
 
         mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
                 .andExpect(status().isCreated())
-                .andExpect(jsonPath("$.toolCalls", hasSize(5)))
+                .andExpect(jsonPath("$.toolCalls", hasSize(6)))
                 .andExpect(jsonPath("$.toolCalls[3].toolName").value("rdapLookup"))
                 .andExpect(jsonPath("$.toolCalls[3].input").value("www.wikipedia.org"))
                 .andExpect(jsonPath("$.toolCalls[3].success").value(true))
