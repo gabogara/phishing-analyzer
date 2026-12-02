@@ -7,6 +7,7 @@ import com.gabriel.phishingagent.tool.IpInfoClient;
 import com.gabriel.phishingagent.tool.RdapClient;
 import com.gabriel.phishingagent.tool.VirusTotalClient;
 
+import com.jayway.jsonpath.JsonPath;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -16,6 +17,7 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -23,15 +25,20 @@ import java.time.Instant;
 import java.time.Duration;
 import java.util.List;
 import java.util.Optional;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.hasSize;
 import static org.hamcrest.Matchers.matchesPattern;
 import static org.hamcrest.Matchers.startsWith;
 import static org.hamcrest.Matchers.not;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.when;
 import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -217,6 +224,87 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.findings.valid[*].code", hasItem("YOUNG_DOMAIN")))
                 .andExpect(jsonPath("$.riskLevel").value("LOW"))
                 .andExpect(jsonPath("$.summary", containsString("Minor risk signals were found")));
+    }
+
+    @Test
+    void validAiFindingIsAddedToTheJavaDecision() throws Exception {
+        when(claudeClient.modelName()).thenReturn("claude-test");
+        when(claudeClient.complete(anyString(), anyString())).thenAnswer(invocation -> """
+                {"findings":[{"code":"PAYMENT_REQUEST","toolCallId":%s,
+                  "quote":"reply to this email with your bank account number"}],
+                 "explanation":"The email asks for bank details by reply."}
+                """.formatted(bodyTextId(invocation.getArgument(1))));
+
+        Long id = analyze("emails/no-link-reply-to.eml");
+
+        mockMvc.perform(authorizedGet("/api/analyses/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.riskScore").value(20))           // 10 Java + 10 AI
+                .andExpect(jsonPath("$.findings.aiPoints").value(10))
+                .andExpect(jsonPath("$.findings.valid[*].code", hasItem("PAYMENT_REQUEST")))
+                .andExpect(jsonPath("$.findings.valid[?(@.code=='PAYMENT_REQUEST')].source", hasItem("AI")))
+                .andExpect(jsonPath("$.findings.discarded", hasSize(0)))
+                .andExpect(jsonPath("$.aiModel").value("claude-test"))
+                .andExpect(jsonPath("$.summary", containsString("AI explanation (interpretation, not verified evidence)")));
+    }
+
+    @Test
+    void aiCannotUseJavaCodesOrInventQuotes() throws Exception {
+        when(claudeClient.complete(anyString(), anyString())).thenAnswer(invocation -> """
+                {"findings":[
+                  {"code":"MALICIOUS_REPUTATION","toolCallId":%1$s,"quote":"bank account number"},
+                  {"code":"CREDENTIAL_REQUEST","toolCallId":%1$s,"quote":"enter your password here"}],
+                 "explanation":"Dangerous."}
+                """.formatted(bodyTextId(invocation.getArgument(1))));
+
+        Long id = analyze("emails/no-link-reply-to.eml");
+
+        mockMvc.perform(authorizedGet("/api/analyses/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.riskScore").value(10))           // only the Java finding counts
+                .andExpect(jsonPath("$.findings.floorApplied").value(false))
+                .andExpect(jsonPath("$.findings.aiPoints").value(0))
+                .andExpect(jsonPath("$.findings.discarded[*].reason", hasItem("NOT_AN_AI_CODE")))
+                .andExpect(jsonPath("$.findings.discarded[*].reason", hasItem("QUOTE_NOT_FOUND")));
+    }
+
+    @Test
+    void aiFailureKeepsTheJavaDecision() throws Exception {
+        when(claudeClient.complete(anyString(), anyString()))
+                .thenThrow(new IllegalStateException("simulated timeout"));
+
+        Long id = analyze("emails/no-link-reply-to.eml");
+
+        mockMvc.perform(authorizedGet("/api/analyses/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("COMPLETED"))
+                .andExpect(jsonPath("$.riskScore").value(10))
+                .andExpect(jsonPath("$.aiModel").doesNotExist())
+                .andExpect(jsonPath("$.summary", containsString("AI review unavailable")))
+                .andExpect(jsonPath("$.summary", not(containsString("simulated timeout"))));
+    }
+
+    /* Uploads an .eml from the test resources and returns the id of the created analysis. */
+    private Long analyze(String resource) throws Exception {
+        byte[] content = new ClassPathResource(resource).getContentAsByteArray();
+        String filename = resource.substring(resource.lastIndexOf('/') + 1);
+        MockMultipartFile file = new MockMultipartFile("file", filename, "message/rfc822", content);
+
+        String body = mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
+                .andExpect(status().isCreated())
+                .andReturn().getResponse().getContentAsString();
+        return JsonPath.<Number>read(body, "$.id").longValue();
+    }
+
+    private static MockHttpServletRequestBuilder authorizedGet(String path) {
+        return get(path).header(ApiKeyFilter.HEADER_NAME, API_KEY);
+    }
+
+    /* The mock reads the real bodyText id from the prompt, like Claude would. */
+    private static String bodyTextId(String userMessage) {
+        Matcher matcher = Pattern.compile("\\[tool call id=(\\d+) name=bodyText]").matcher(userMessage);
+        assertThat(matcher.find()).isTrue();
+        return matcher.group(1);
     }
 
     /* A minimal RDAP answer with only the registration date. */
