@@ -1,13 +1,20 @@
 package com.gabriel.phishingagent.service;
 
+import com.gabriel.phishingagent.ai.AiAnalyst;
+import com.gabriel.phishingagent.ai.AiFindingValidator;
+import com.gabriel.phishingagent.ai.AiReview;
+import com.gabriel.phishingagent.ai.DiscardedFinding;
+import com.gabriel.phishingagent.ai.ValidationResult;
 import com.gabriel.phishingagent.dto.AnalysisDetailResponse;
 import com.gabriel.phishingagent.dto.FindingsReport;
 import com.gabriel.phishingagent.entity.Analysis;
 import com.gabriel.phishingagent.entity.AnalysisStatus;
 import com.gabriel.phishingagent.entity.Coverage;
 import com.gabriel.phishingagent.entity.InvokedBy;
+import com.gabriel.phishingagent.entity.ToolCall;
 import com.gabriel.phishingagent.exception.ErrorMessages;
 import com.gabriel.phishingagent.repository.AnalysisRepository;
+import com.gabriel.phishingagent.repository.ToolCallRepository;
 import com.gabriel.phishingagent.risk.CheckStatus;
 import com.gabriel.phishingagent.risk.Finding;
 import com.gabriel.phishingagent.risk.RequiredCheck;
@@ -63,6 +70,9 @@ public class EmailAnalysisService {
     private final RdapLookup rdapLookup;
     private final IpInfoLookup ipInfoLookup;
     private final ReputationLookup reputationLookup;
+    private final ToolCallRepository toolCallRepository;
+    private final AiAnalyst aiAnalyst;
+    private final AiFindingValidator aiFindingValidator;
 
     public AnalysisDetailResponse analyze(String filename, byte[] content) {
         // 1. Invalid files are rejected here with 400, before any analysis exists
@@ -118,9 +128,26 @@ public class EmailAnalysisService {
             }
             // Otherwise a source failed and found nothing: the domain checks stay FAILED by default
 
-            // 4. RiskPolicy decides
-            RiskAssessment assessment = riskPolicy.assess(findings, checkStatuses);
-            complete(analysis, findings, assessment);
+            // 4. Base decision: Java only. It is the final result if the AI is unavailable,
+            //    and the AI receives it, so it explains this decision instead of inventing another one.
+            RiskAssessment base = riskPolicy.assess(findings, checkStatuses);
+
+            // 5. AI review. The evidence is read BEFORE calling the AI:
+            //    the AI can only cite tool calls that existed when it was asked.
+            List<ToolCall> evidence = toolCallRepository.findByAnalysisIdOrderByIdAsc(analysis.getId());
+            AiReview review = reviewWithAi(analysis.getId(), base, findings, evidence);
+
+            // 6. Java validates every AI finding; RiskPolicy decides again with the accepted ones.
+            //    AI findings can only add points (capped at 15), so the result is never lower than the base.
+            List<Finding> allFindings = new ArrayList<>(findings);
+            List<DiscardedFinding> discarded = List.of();
+            if (review != null) {
+                ValidationResult validation = aiFindingValidator.validate(review.findings(), evidence);
+                allFindings.addAll(validation.accepted());
+                discarded = validation.discarded();
+            }
+            RiskAssessment assessment = riskPolicy.assess(allFindings, checkStatuses);
+            complete(analysis, allFindings, discarded, assessment, review);
         } catch (Exception ex) {
             log.error("Analysis {} failed", analysis.getId(), ex);
             fail(analysis, ex);
@@ -155,13 +182,31 @@ public class EmailAnalysisService {
         }
     }
 
-    private void complete(Analysis analysis, List<Finding> findings, RiskAssessment assessment) {
+    /* Returns null when the AI is unavailable: the analysis goes on with the Java decision. */
+    private AiReview reviewWithAi(Long analysisId, RiskAssessment base, List<Finding> findings,
+                                  List<ToolCall> evidence) {
+        long start = System.nanoTime();
+        try {
+            AiReview review = aiAnalyst.review(base, findings, evidence);
+            log.info("AI review for analysis {} finished in {} ms with {} proposed findings",
+                    analysisId, (System.nanoTime() - start) / 1_000_000, review.findings().size());
+            return review;
+        } catch (Exception ex) {
+            // The technical detail goes to the log, never to the summary shown to the reader
+            log.warn("AI review for analysis {} failed: {}", analysisId, ErrorMessages.describe(ex));
+            return null;
+        }
+    }
+
+    private void complete(Analysis analysis, List<Finding> findings, List<DiscardedFinding> discarded,
+                          RiskAssessment assessment, AiReview review) {
         analysis.setStatus(AnalysisStatus.COMPLETED);
         analysis.setRiskScore(assessment.riskScore());
         analysis.setRiskLevel(assessment.riskLevel());
         analysis.setCoverage(assessment.coverage());
-        analysis.setFindings(JSON.writeValueAsString(FindingsReport.from(findings, assessment)));
-        analysis.setSummary(summaryFor(assessment));
+        analysis.setFindings(JSON.writeValueAsString(FindingsReport.from(findings, discarded, assessment)));
+        analysis.setSummary(summaryFor(assessment) + aiSection(review));
+        analysis.setAiModel(review == null ? null : review.model());
         analysis.setCompletedAt(Instant.now());
         analysisRepository.save(analysis);
     }
@@ -176,7 +221,7 @@ public class EmailAnalysisService {
         analysisRepository.save(analysis);
     }
 
-    /* Deterministic summary written by Java. The AI explanation will be added below it: pending to do. */
+    /* Deterministic summary written by Java. The AI explanation is added below it by aiSection. */
     static String summaryFor(RiskAssessment assessment) {
         String text = switch (assessment.riskLevel()) {
             case INCONCLUSIVE -> "The risk could not be determined: a critical check did not complete ("
@@ -195,6 +240,17 @@ public class EmailAnalysisService {
             text += " Missing information: " + String.join(", ", assessment.failedChecks()) + ".";
         }
         return text;
+    }
+
+    /* The AI part of the summary: clearly labeled, because free text cannot be verified. */
+    static String aiSection(AiReview review) {
+        if (review == null) {
+            return " AI review unavailable: this result uses Java checks only.";
+        }
+        if (review.explanation().isBlank()) {
+            return "";
+        }
+        return "\n\nAI explanation (interpretation, not verified evidence): " + review.explanation();
     }
 
     private static List<String> criticalFailedChecks(RiskAssessment assessment) {

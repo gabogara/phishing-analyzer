@@ -1,5 +1,6 @@
 package com.gabriel.phishingagent.controller;
 
+import com.gabriel.phishingagent.ai.ClaudeClient;
 import com.gabriel.phishingagent.config.ApiKeyFilter;
 import com.gabriel.phishingagent.tool.DnsResolver;
 import com.gabriel.phishingagent.tool.IpInfoClient;
@@ -63,6 +64,9 @@ class EmailAnalysisFlowTest {
 
     @MockitoBean
     private VirusTotalClient virusTotalClient;
+
+    @MockitoBean
+    private ClaudeClient claudeClient;
 
     @Test
     void validEmailIsAnalyzedAndSaved() throws Exception {

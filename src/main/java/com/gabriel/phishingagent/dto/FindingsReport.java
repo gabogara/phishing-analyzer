@@ -1,5 +1,6 @@
 package com.gabriel.phishingagent.dto;
 
+import com.gabriel.phishingagent.ai.DiscardedFinding;
 import com.gabriel.phishingagent.risk.Finding;
 import com.gabriel.phishingagent.risk.RiskAssessment;
 
@@ -7,12 +8,12 @@ import java.util.List;
 
 /*
  The JSON stored in analysis.findings: the interpretation layer.
-Every finding is kept here (even repeated codes); 
-deduplication only happens inside the score.
+ Every finding is kept here (even repeated codes); deduplication only happens inside the score.
+ Discarded AI findings are kept too, with their reason: proof that the AI does not have the last word.
  */
 public record FindingsReport(
         List<FindingEntry> valid,
-        List<FindingEntry> discarded,
+        List<DiscardedFinding> discarded,
         List<String> limitations,
         List<String> notApplicable,
         int systemPoints,
@@ -42,10 +43,11 @@ public record FindingsReport(
         }
     }
 
-    public static FindingsReport from(List<Finding> findings, RiskAssessment assessment) {
+    public static FindingsReport from(List<Finding> findings, List<DiscardedFinding> discarded,
+                                      RiskAssessment assessment) {
         return new FindingsReport(
                 findings.stream().map(finding -> FindingEntry.from(finding)).toList(),
-                List.of(), // discarded AI findings: pending to do
+                List.copyOf(discarded),
                 assessment.failedChecks().stream()
                         .map(name -> name + ": failed or did not run")
                         .toList(),
