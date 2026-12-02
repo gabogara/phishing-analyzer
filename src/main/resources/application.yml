@@ -36,7 +36,7 @@ app:
     api-key: ${ANTHROPIC_API_KEY:}
     model: ${ANTHROPIC_MODEL:claude-sonnet-5-5}
     max-tokens: 1024
-    timeout: 30s
+    timeout: 20s
   ipinfo:
     token: ${IPINFO_TOKEN:}
   virustotal:
