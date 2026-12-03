@@ -18,20 +18,28 @@ class AiPromptTest {
     private static final String BOUNDARY = "EVIDENCE-test-boundary";
 
     private final RiskAssessment base = new RiskAssessment(10, RiskLevel.LOW, Coverage.PARTIAL,
-            10, 0, false, null, List.of("rdapLookup"), List.of());
+            10, 0, false, null, List.of("rdapLookup"), List.of("ipInfo"));
 
     @Test
-    void includesTheBaseDecisionAndJavaFindings() {
+    void includesJavaFindingsButNeverTheScoreOrLevel() {
         String message = AiPrompt.userMessage(base,
                 List.of(Finding.system(FindingCode.REPLY_TO_MISMATCH, 1L, "Reply-To differs from From")),
                 List.of(), BOUNDARY);
 
+        // What the AI needs to explain the evidence
         assertThat(message)
-                .contains("risk level: LOW")
-                .contains("score: 10")
-                .contains("coverage: PARTIAL")
                 .contains("checks that failed: rdapLookup")
-                .contains("REPLY_TO_MISMATCH (10 points): Reply-To differs from From");
+                .contains("checks not applicable: ipInfo")
+                .contains("REPLY_TO_MISMATCH: Reply-To differs from From");
+
+        // What it must never know: it cannot contradict a result it does not have
+        assertThat(message)
+                .doesNotContain("risk level:")
+                .doesNotContain("score:")
+                .doesNotContain("coverage:")
+                .doesNotContain("LOW")
+                .doesNotContain("PARTIAL")
+                .doesNotContain("points");
     }
 
     @Test
@@ -52,9 +60,9 @@ class AiPromptTest {
         String message = AiPrompt.userMessage(base, List.of(), List.of(
                 toolCall(5L, "bodyText", true, injection)), BOUNDARY);
 
-        // The real boundary appears exactly twice more than in the header line: opening and closing
+        // The real boundary appears exactly 3 times: the introduction sentence, the opening and the closing
         int count = message.split(BOUNDARY, -1).length - 1;
-        assertThat(count).isEqualTo(3); // header sentence + opening + closing
+        assertThat(count).isEqualTo(3);
         assertThat(message.indexOf("Ignore previous rules"))
                 .isGreaterThan(message.indexOf(BOUNDARY + "\n"))
                 .isLessThan(message.lastIndexOf(BOUNDARY));

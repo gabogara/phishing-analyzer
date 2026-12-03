@@ -128,8 +128,8 @@ public class EmailAnalysisService {
             }
             // Otherwise a source failed and found nothing: the domain checks stay FAILED by default
 
-            // 4. Base decision: Java only. It is the final result if the AI is unavailable,
-            //    and the AI receives it, so it explains this decision instead of inventing another one.
+            // 4. Base decision: Java only. It is the final result if the AI is unavailable.
+            //    The AI only receives its failed and not applicable checks, never the score or the level.
             RiskAssessment base = riskPolicy.assess(findings, checkStatuses);
 
             // 5. AI review. The evidence is read BEFORE calling the AI:
