@@ -46,6 +46,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 
 /*
  Full flow with the real database: upload -> parse -> analysis saved -> response.
+ External services (RDAP, DNS, IPinfo, VirusTotal, Claude) are mocked: tests never touch the network.
  @Transactional rolls everything back after each test.
  */
 
@@ -86,7 +87,7 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.status").value("COMPLETED"))
                 .andExpect(jsonPath("$.subject").value("Your account has been suspended"))
                 .andExpect(jsonPath("$.sha256").value(matchesPattern("[0-9a-f]{64}")))
-                
+
                 // The .example host cannot be investigated: rdapLookup, ipInfo and reputation are not applicable
                 .andExpect(jsonPath("$.riskLevel").value("LOW"))
                 .andExpect(jsonPath("$.riskScore").value(10))
@@ -229,7 +230,9 @@ class EmailAnalysisFlowTest {
     }
 
     @Test
-    void validAiFindingIsAddedToTheJavaDecision() throws Exception {
+    void payrollFraudIsNoLongerLow() throws Exception {
+        // Regression test: a payroll fraud asking for bank details used to be LOW (20 points).
+        // A validated AI request for bank details + a Java Reply-To mismatch is a corroborated combination.
         when(claudeClient.modelName()).thenReturn("claude-test");
         when(claudeClient.complete(anyString(), anyString())).thenAnswer(invocation -> """
                 {"findings":[{"code":"PAYMENT_REQUEST","toolCallId":%s,
@@ -241,17 +244,27 @@ class EmailAnalysisFlowTest {
 
         mockMvc.perform(authorizedGet("/api/analyses/" + id))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.riskScore").value(20))           // 10 Java + 10 AI
+                .andExpect(jsonPath("$.riskScore").value(40))           // raw 20, raised by the combination
+                .andExpect(jsonPath("$.riskLevel").value("MEDIUM"))
+                .andExpect(jsonPath("$.findings.systemPoints").value(10))
                 .andExpect(jsonPath("$.findings.aiPoints").value(10))
-                .andExpect(jsonPath("$.findings.valid[*].code", hasItem("PAYMENT_REQUEST")))
+                .andExpect(jsonPath("$.findings.floorApplied").value(true))
+                .andExpect(jsonPath("$.findings.floorReason")
+                        .value("sensitive request with a mismatched sender identity"))
+                .andExpect(jsonPath("$.findings.valid[*].code", hasItem("REPLY_TO_MISMATCH")))
                 .andExpect(jsonPath("$.findings.valid[?(@.code=='PAYMENT_REQUEST')].source", hasItem("AI")))
                 .andExpect(jsonPath("$.findings.discarded", hasSize(0)))
                 .andExpect(jsonPath("$.aiModel").value("claude-test"))
+                .andExpect(jsonPath("$.summary", containsString(
+                        "Risk MEDIUM (40 points): 10 from Java checks, 10 from the AI, "
+                                + "raised to the minimum for: sensitive request with a mismatched sender identity.")))
                 .andExpect(jsonPath("$.summary", containsString("AI explanation (interpretation, not verified evidence)")));
     }
 
     @Test
     void aiCannotUseJavaCodesOrInventQuotes() throws Exception {
+        // The email HAS a Java Reply-To mismatch: if the invented CREDENTIAL_REQUEST counted,
+        // it would trigger the combination and the score would be 40. Discarded findings never reach RiskPolicy.
         when(claudeClient.complete(anyString(), anyString())).thenAnswer(invocation -> """
                 {"findings":[
                   {"code":"MALICIOUS_REPUTATION","toolCallId":%1$s,"quote":"bank account number"},
@@ -264,10 +277,34 @@ class EmailAnalysisFlowTest {
         mockMvc.perform(authorizedGet("/api/analyses/" + id))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.riskScore").value(10))           // only the Java finding counts
+                .andExpect(jsonPath("$.riskLevel").value("LOW"))        // no combination from discarded findings
                 .andExpect(jsonPath("$.findings.floorApplied").value(false))
+                .andExpect(jsonPath("$.findings.floorReason").doesNotExist())
                 .andExpect(jsonPath("$.findings.aiPoints").value(0))
                 .andExpect(jsonPath("$.findings.discarded[*].reason", hasItem("NOT_AN_AI_CODE")))
                 .andExpect(jsonPath("$.findings.discarded[*].reason", hasItem("QUOTE_NOT_FOUND")));
+    }
+
+    @Test
+    void paymentRequestWithoutJavaCorroborationStaysLow() throws Exception {
+        // A legitimate email with no Reply-To mismatch. Even if the AI flags a "request" with a real quote,
+        // there is no Java signal to corroborate it: only its capped points count, and no floor is applied.
+        // It also shows that the validator proves where the words come from, not what they mean.
+        when(claudeClient.complete(anyString(), anyString())).thenAnswer(invocation -> """
+                {"findings":[{"code":"PAYMENT_REQUEST","toolCallId":%s,"quote":"This week's article is at"}],
+                 "explanation":"A newsletter."}
+                """.formatted(bodyTextId(invocation.getArgument(1))));
+
+        Long id = analyze("emails/legit-link.eml");
+
+        mockMvc.perform(authorizedGet("/api/analyses/" + id))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.riskLevel").value("LOW"))
+                .andExpect(jsonPath("$.riskScore").value(10))           // AI points only, no floor
+                .andExpect(jsonPath("$.findings.systemPoints").value(0))
+                .andExpect(jsonPath("$.findings.aiPoints").value(10))
+                .andExpect(jsonPath("$.findings.floorApplied").value(false))
+                .andExpect(jsonPath("$.findings.floorReason").doesNotExist());
     }
 
     @Test

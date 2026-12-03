@@ -217,6 +217,95 @@ class RiskPolicyTest {
                 .isInstanceOf(IllegalArgumentException.class);
     }
 
+    // ---------- Combination floors ----------
+
+    @Test
+    void sensitiveRequestWithMismatchedReplyToIsAtLeastMedium() {
+        // The reported false negative: payroll fraud asking for bank details, replies going elsewhere
+        RiskAssessment result = riskPolicy.assess(List.of(
+                Finding.system(FindingCode.REPLY_TO_MISMATCH, 1L, "Reply-To differs"),
+                Finding.ai(FindingCode.PAYMENT_REQUEST, 2L, "reply with your bank account number")),
+                allSucceeded());
+
+        assertThat(result.riskScore()).isEqualTo(40);
+        assertThat(result.riskLevel()).isEqualTo(RiskLevel.MEDIUM);
+        assertThat(result.floorApplied()).isTrue();
+        assertThat(result.floorReason()).isEqualTo("sensitive request with a mismatched sender identity");
+    }
+
+    @Test
+    void credentialRequestBehindDeceptiveLinkIsAtLeastMedium() {
+        RiskAssessment result = riskPolicy.assess(List.of(
+                Finding.system(FindingCode.LINK_TEXT_MISMATCH, 1L, "Link text differs"),
+                Finding.ai(FindingCode.CREDENTIAL_REQUEST, 2L, "verify your account")),
+                allSucceeded());
+
+        assertThat(result.riskScore()).isEqualTo(40);
+        assertThat(result.floorReason()).isEqualTo("credential request behind a deceptive link");
+    }
+
+    @Test
+    void aiFindingsAloneNeverTriggerAFloor() {
+        RiskAssessment result = riskPolicy.assess(List.of(
+                Finding.ai(FindingCode.PAYMENT_REQUEST, 2L, "send the payment"),
+                Finding.ai(FindingCode.CREDENTIAL_REQUEST, 2L, "verify your account"),
+                Finding.ai(FindingCode.BRAND_IMPERSONATION, 2L, "PayPal Security")),
+                allSucceeded());
+
+        assertThat(result.riskScore()).isEqualTo(15); // capped
+        assertThat(result.riskLevel()).isEqualTo(RiskLevel.LOW);
+        assertThat(result.floorApplied()).isFalse();
+        assertThat(result.floorReason()).isNull();
+    }
+
+    @Test
+    void javaSignalAloneDoesNotTriggerACombination() {
+        RiskAssessment result = riskPolicy.assess(List.of(
+                Finding.system(FindingCode.REPLY_TO_MISMATCH, 1L, "Reply-To differs")),
+                allSucceeded());
+
+        assertThat(result.riskScore()).isEqualTo(10);
+        assertThat(result.floorApplied()).isFalse();
+    }
+
+    @Test
+    void reputationFloorWinsOverCombinations() {
+        RiskAssessment result = riskPolicy.assess(List.of(
+                Finding.system(FindingCode.REPLY_TO_MISMATCH, 1L, "Reply-To differs"),
+                Finding.ai(FindingCode.PAYMENT_REQUEST, 2L, "reply with your bank account number"),
+                Finding.system(FindingCode.MALICIOUS_REPUTATION, 3L, "14 of 94 vendors")),
+                allSucceeded());
+
+        assertThat(result.riskScore()).isEqualTo(70);
+        assertThat(result.riskLevel()).isEqualTo(RiskLevel.HIGH);
+        assertThat(result.floorReason()).isEqualTo("malicious reputation");
+    }
+
+    @Test
+    void combinationStillCountsWhenACriticalCheckFailed() {
+        Map<RequiredCheck, CheckStatus> reputationFailed = with(RequiredCheck.REPUTATION, CheckStatus.FAILED);
+
+        // Corroborated combination: strong evidence still counts even if we could not ask about reputation
+        RiskAssessment withCombination = riskPolicy.assess(List.of(
+                Finding.system(FindingCode.REPLY_TO_MISMATCH, 1L, "Reply-To differs"),
+                Finding.ai(FindingCode.PAYMENT_REQUEST, 2L, "reply with your bank account number")),
+                reputationFailed);
+
+        assertThat(withCombination.riskLevel()).isEqualTo(RiskLevel.MEDIUM);
+        assertThat(withCombination.riskScore()).isEqualTo(40);
+        assertThat(withCombination.coverage()).isEqualTo(Coverage.PARTIAL);
+        assertThat(withCombination.failedChecks()).containsExactly("reputation");
+        assertThat(withCombination.floorReason()).isEqualTo("sensitive request with a mismatched sender identity");
+
+        // Same failed check without the combination: "no strong signals" may only mean "we could not look"
+        RiskAssessment withoutCombination = riskPolicy.assess(List.of(
+                Finding.system(FindingCode.REPLY_TO_MISMATCH, 1L, "Reply-To differs")),
+                reputationFailed);
+
+        assertThat(withoutCombination.riskLevel()).isEqualTo(RiskLevel.INCONCLUSIVE);
+        assertThat(withoutCombination.riskScore()).isNull();
+    }
+
     // ---------- Helpers ----------
 
     private static List<Finding> paypalSystemFindings() {

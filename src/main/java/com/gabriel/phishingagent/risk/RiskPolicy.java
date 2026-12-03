@@ -28,6 +28,28 @@ public class RiskPolicy {
     static final int HIGH_THRESHOLD = 70;
     static final int MAX_SCORE = 100;
 
+    /*
+     Corroborated combinations: a Java signal plus a validated AI finding about the same fraud.
+     The AI alone never triggers a floor, and a combination alone never reaches HIGH.
+     */
+    record CombinationRule(String reason, Set<FindingCode> javaSignals, Set<FindingCode> aiSignals, int floor) {
+
+        boolean matches(Set<FindingCode> codes) {
+            return codes.stream().anyMatch(code -> javaSignals.contains(code))
+                    && codes.stream().anyMatch(code -> aiSignals.contains(code));
+        }
+    }
+
+    static final List<CombinationRule> COMBINATION_RULES = List.of(
+            new CombinationRule("sensitive request with a mismatched sender identity",
+                    EnumSet.of(FindingCode.REPLY_TO_MISMATCH, FindingCode.DISPLAY_NAME_SPOOFING),
+                    EnumSet.of(FindingCode.PAYMENT_REQUEST, FindingCode.CREDENTIAL_REQUEST),
+                    MEDIUM_THRESHOLD),
+            new CombinationRule("credential request behind a deceptive link",
+                    EnumSet.of(FindingCode.LINK_TEXT_MISMATCH),
+                    EnumSet.of(FindingCode.CREDENTIAL_REQUEST),
+                    MEDIUM_THRESHOLD));
+
     /* A minimum score and why it exists. */
     private record Floor(int value, String reason) {
     }
@@ -110,12 +132,17 @@ public class RiskPolicy {
                 .sum();
     }
 
-    /* The highest floor among the single codes (e.g. MALICIOUS_REPUTATION). */
+    /* The highest floor among single codes (e.g. MALICIOUS_REPUTATION) and corroborated combinations. */
     private static Floor highestFloor(Set<FindingCode> codes) {
         Floor best = new Floor(0, null);
         for (FindingCode code : codes) {
             if (code.floor() > best.value()) {
                 best = new Floor(code.floor(), code.name().toLowerCase(Locale.ROOT).replace('_', ' '));
+            }
+        }
+        for (CombinationRule rule : COMBINATION_RULES) {
+            if (rule.matches(codes) && rule.floor() > best.value()) {
+                best = new Floor(rule.floor(), rule.reason());
             }
         }
         return best;
