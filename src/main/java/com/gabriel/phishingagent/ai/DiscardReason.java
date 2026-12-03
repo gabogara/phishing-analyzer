@@ -7,6 +7,7 @@ public enum DiscardReason {
     NOT_AN_AI_CODE,
     UNKNOWN_TOOL_CALL,
     NO_EVIDENCE,
+    WRONG_EVIDENCE_SOURCE,
     QUOTE_TOO_SHORT,
     QUOTE_NOT_FOUND
 }

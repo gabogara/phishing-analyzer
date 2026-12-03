@@ -15,13 +15,18 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AiFindingValidatorTest {
 
     private static final JsonMapper JSON = JsonMapper.builder().build();
+    private static final long HEADER_ID = 908L;
     private static final long BODY_ID = 909L;
     private static final long FAILED_ID = 910L;
 
     private final AiFindingValidator validator = new AiFindingValidator();
 
-    // The same evidence the payroll email produced in the real run
+    // The same evidence the payroll email produced in the real run, plus a header with a brand name
     private final List<ToolCall> toolCalls = List.of(
+            toolCall(HEADER_ID, "headerAnalysis", true, """
+                    {"fromDisplayName":"PayPal Security","fromAddress":"service@paypal.com",
+                     "replyToDomain":"paypa1-secure.example"}
+                    """),
             toolCall(BODY_ID, "bodyText", true, JSON.writeValueAsString(new BodyTextReport(
                     "Payroll update required",
                     "Hello,\n\nWe are updating our payroll system. Please reply to this email with your\n"
@@ -96,6 +101,30 @@ class AiFindingValidatorTest {
         // "routing number" is in the text, but "originalLength" is only a JSON key
         assertReason(new AiFindingCandidate("PAYMENT_REQUEST", BODY_ID, "originalLength"),
                 DiscardReason.QUOTE_NOT_FOUND);
+    }
+
+    @Test
+    void quoteCannotJoinTwoDifferentFields() {
+        // The subject ends with "required" and the body starts with "Hello": that phrase exists nowhere
+        assertReason(new AiFindingCandidate("PAYMENT_REQUEST", BODY_ID, "payroll update required hello"),
+                DiscardReason.QUOTE_NOT_FOUND);
+    }
+
+    @Test
+    void paymentRequestMustCiteTheBody() {
+        // A real quote, but from the headers: requests are something the text says
+        assertReason(new AiFindingCandidate("PAYMENT_REQUEST", HEADER_ID, "PayPal Security"),
+                DiscardReason.WRONG_EVIDENCE_SOURCE);
+    }
+
+    @Test
+    void brandImpersonationMayCiteTheHeaders() {
+        ValidationResult result = validator.validate(List.of(
+                new AiFindingCandidate("BRAND_IMPERSONATION", HEADER_ID, "PayPal Security")), toolCalls);
+
+        assertThat(result.discarded()).isEmpty();
+        assertThat(result.accepted()).extracting(finding -> finding.code())
+                .containsExactly(FindingCode.BRAND_IMPERSONATION);
     }
 
     @Test
