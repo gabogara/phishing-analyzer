@@ -20,7 +20,7 @@ class AiAnalystTest {
     private final ClaudeClient claude = mock(ClaudeClient.class);
     private final AiAnalyst analyst = new AiAnalyst(claude);
     private final RiskAssessment base = new RiskAssessment(10, RiskLevel.LOW, Coverage.FULL,
-            10, 0, false, List.of(), List.of());
+            10, 0, false, null, List.of(), List.of());
 
     @Test
     void readsFindingsAndExplanation() {

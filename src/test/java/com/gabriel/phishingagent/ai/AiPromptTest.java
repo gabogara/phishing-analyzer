@@ -18,7 +18,7 @@ class AiPromptTest {
     private static final String BOUNDARY = "EVIDENCE-test-boundary";
 
     private final RiskAssessment base = new RiskAssessment(10, RiskLevel.LOW, Coverage.PARTIAL,
-            10, 0, false, List.of("rdapLookup"), List.of());
+            10, 0, false, null, List.of("rdapLookup"), List.of());
 
     @Test
     void includesTheBaseDecisionAndJavaFindings() {

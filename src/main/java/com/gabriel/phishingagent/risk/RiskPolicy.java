@@ -7,6 +7,7 @@ import org.springframework.stereotype.Component;
 import java.util.ArrayList;
 import java.util.EnumSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -27,6 +28,10 @@ public class RiskPolicy {
     static final int HIGH_THRESHOLD = 70;
     static final int MAX_SCORE = 100;
 
+    /* A minimum score and why it exists. */
+    private record Floor(int value, String reason) {
+    }
+
     public RiskAssessment assess(List<Finding> findings, Map<RequiredCheck, CheckStatus> checkStatuses) {
         Objects.requireNonNull(findings, "findings");
         Objects.requireNonNull(checkStatuses, "checkStatuses");
@@ -41,9 +46,11 @@ public class RiskPolicy {
         int aiPoints = Math.min(sumPoints(codes, FindingSource.AI), AI_POINTS_CAP);
         int rawScore = systemPoints + aiPoints;
 
-        int floor = codes.stream().mapToInt(code -> code.floor()).max().orElse(0);
-        boolean floorApplied = floor > rawScore;
-        int score = Math.min(Math.max(rawScore, floor), MAX_SCORE);
+        // Floors: the highest minimum wins, and it records why, so the summary never has to guess
+        Floor floor = highestFloor(codes);
+        boolean floorApplied = floor.value() > rawScore;
+        String floorReason = floorApplied ? floor.reason() : null;
+        int score = Math.min(Math.max(rawScore, floor.value()), MAX_SCORE);
 
         // 2. Coverage. Every required check is evaluated, even if the caller did not report it:
         //    a check that never ran is a failure, never a silent success.
@@ -77,12 +84,12 @@ public class RiskPolicy {
 
         if (criticalCheckFailed && level == RiskLevel.LOW) {
             return new RiskAssessment(null, RiskLevel.INCONCLUSIVE, coverage,
-                    systemPoints, aiPoints, floorApplied,
+                    systemPoints, aiPoints, floorApplied, floorReason,
                     List.copyOf(failedChecks), List.copyOf(notApplicableChecks));
         }
 
         return new RiskAssessment(score, level, coverage,
-                systemPoints, aiPoints, floorApplied,
+                systemPoints, aiPoints, floorApplied, floorReason,
                 List.copyOf(failedChecks), List.copyOf(notApplicableChecks));
     }
 
@@ -101,5 +108,16 @@ public class RiskPolicy {
                 .filter(code -> code.source() == source)
                 .mapToInt(code -> code.points())
                 .sum();
+    }
+
+    /* The highest floor among the single codes (e.g. MALICIOUS_REPUTATION). */
+    private static Floor highestFloor(Set<FindingCode> codes) {
+        Floor best = new Floor(0, null);
+        for (FindingCode code : codes) {
+            if (code.floor() > best.value()) {
+                best = new Floor(code.floor(), code.name().toLowerCase(Locale.ROOT).replace('_', ' '));
+            }
+        }
+        return best;
     }
 }

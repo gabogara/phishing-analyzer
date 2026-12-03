@@ -18,7 +18,8 @@ public record FindingsReport(
         List<String> notApplicable,
         int systemPoints,
         int aiPoints,
-        boolean floorApplied
+        boolean floorApplied,
+        String floorReason
 ) {
 
     public record FindingEntry(
@@ -54,6 +55,7 @@ public record FindingsReport(
                 assessment.notApplicableChecks(),
                 assessment.systemPoints(),
                 assessment.aiPoints(),
-                assessment.floorApplied());
+                assessment.floorApplied(),
+                assessment.floorReason());
     }
 }

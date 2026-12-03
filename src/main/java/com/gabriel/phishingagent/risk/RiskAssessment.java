@@ -17,6 +17,7 @@ public record RiskAssessment(
         int systemPoints,
         int aiPoints,
         boolean floorApplied,
+        String floorReason,
         List<String> failedChecks,
         List<String> notApplicableChecks
 ) {

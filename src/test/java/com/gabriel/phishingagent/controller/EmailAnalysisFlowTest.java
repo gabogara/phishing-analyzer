@@ -190,6 +190,8 @@ class EmailAnalysisFlowTest {
                 .andExpect(jsonPath("$.riskLevel").value("HIGH"))
                 .andExpect(jsonPath("$.riskScore").value(70))
                 .andExpect(jsonPath("$.findings.floorApplied").value(true))
+                .andExpect(jsonPath("$.findings.floorReason").value("malicious reputation"))
+                .andExpect(jsonPath("$.summary", containsString("raised to the minimum for: malicious reputation.")))
                 .andExpect(jsonPath("$.findings.valid[*].code", hasItem("MALICIOUS_REPUTATION")));
     }
 

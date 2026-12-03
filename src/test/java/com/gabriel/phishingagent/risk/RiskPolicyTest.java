@@ -37,6 +37,7 @@ class RiskPolicyTest {
         assertThat(result.riskScore()).isEqualTo(70);
         assertThat(result.riskLevel()).isEqualTo(RiskLevel.HIGH);
         assertThat(result.floorApplied()).isTrue(); // 65 was raised to the 70 floor
+        assertThat(result.floorReason()).isEqualTo("malicious reputation");
     }
 
     @Test
@@ -51,6 +52,7 @@ class RiskPolicyTest {
         assertThat(result.riskScore()).isEqualTo(75);
         assertThat(result.riskLevel()).isEqualTo(RiskLevel.HIGH);
         assertThat(result.floorApplied()).isFalse(); // 75 is already above the floor
+        assertThat(result.floorReason()).isNull();
     }
 
     @Test

@@ -233,7 +233,9 @@ public class EmailAnalysisService {
                     + " LOW risk does not mean the email is safe.";
             case MEDIUM, HIGH -> "Risk " + assessment.riskLevel() + " (" + assessment.riskScore() + " points): "
                     + assessment.systemPoints() + " from Java checks, " + assessment.aiPoints() + " from the AI"
-                    + (assessment.floorApplied() ? ", raised to the minimum for a malicious reputation." : ".");
+                    + (assessment.floorApplied()
+                            ? ", raised to the minimum for: " + assessment.floorReason() + "."
+                            : ".");
         };
 
         if (assessment.coverage() == Coverage.PARTIAL) {
