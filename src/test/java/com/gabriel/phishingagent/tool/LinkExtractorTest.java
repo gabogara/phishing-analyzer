@@ -108,6 +108,56 @@ class LinkExtractorTest {
         assertThat(report.links()).extracting(link -> link.host()).containsExactly("example.com");
     }
 
+    @Test
+    void safeLinksIsUnwrappedToTheRealDestination() {
+        LinkReport report = extractor.analyze(message("""
+                From: a@example.com
+                Subject: Test
+
+                Open https://na01.safelinks.protection.outlook.com/?url=http%3A%2F%2Femailservicesnetau.com%2F4cQUXF&data=05%7C02%7C%7C8f48
+                """));
+
+        LinkInfo link = report.links().get(0);
+        assertThat(link.url()).isEqualTo("http://emailservicesnetau.com/4cQUXF");
+        assertThat(link.host()).isEqualTo("emailservicesnetau.com");
+        assertThat(link.wrappedBy()).isEqualTo(LinkExtractor.OUTLOOK_SAFELINKS);
+        assertThat(report.mostSuspiciousHost()).isEqualTo("emailservicesnetau.com");
+    }
+
+    @Test
+    void safeLinksShowingItsRealDestinationIsNotAMismatch() {
+        LinkReport report = extractor.analyze(htmlMessage("""
+                <a href="https://na01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fwww.direct-deals.nl%2Foffer&amp;data=05%7C02">www.direct-deals.nl</a>
+                """));
+
+        assertThat(report.links().get(0).host()).isEqualTo("www.direct-deals.nl");
+        assertThat(extractor.findings(report, 1L)).isEmpty();
+    }
+
+    @Test
+    void safeLinksWithoutAValidUrlParameterIsKeptAsItIs() {
+        String noParameter = "https://na01.safelinks.protection.outlook.com/?data=05%7C02";
+        String invalidParameter = "https://na01.safelinks.protection.outlook.com/?url=not%20a%20link&data=05";
+        LinkReport report = extractor.analyze(htmlMessage(
+                "<a href=\"" + noParameter + "\">Open</a> <a href=\"" + invalidParameter + "\">Open</a>"));
+
+        assertThat(report.links()).extracting(link -> link.url()).containsExactly(noParameter, invalidParameter);
+        assertThat(report.links()).extracting(link -> link.host())
+                .containsOnly("na01.safelinks.protection.outlook.com");
+        assertThat(report.links()).extracting(link -> link.wrappedBy()).containsOnlyNulls();
+    }
+
+    @Test
+    void normalLinkIsNotUnwrapped() {
+        LinkReport report = extractor.analyze(htmlMessage(
+                "<a href=\"https://example.com/help?url=https%3A%2F%2Fother.example\">Help</a>"));
+
+        LinkInfo link = report.links().get(0);
+        assertThat(link.url()).isEqualTo("https://example.com/help?url=https%3A%2F%2Fother.example");
+        assertThat(link.host()).isEqualTo("example.com");
+        assertThat(link.wrappedBy()).isNull();
+    }
+
     private static MimeMessage message(String eml) {
         return new EmlParser().parse("test.eml", eml.getBytes(StandardCharsets.UTF_8)).message();
     }

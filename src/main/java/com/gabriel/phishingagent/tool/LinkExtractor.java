@@ -13,6 +13,8 @@ import java.io.IOException;
 import java.net.IDN;
 import java.net.URI;
 import java.net.URISyntaxException;
+import java.net.URLDecoder;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -36,6 +38,8 @@ public class LinkExtractor {
     private static final Set<String> SHORTENERS = Set.of(
             "bit.ly", "tinyurl.com", "t.co", "goo.gl", "ow.ly", "is.gd", "buff.ly",
             "cutt.ly", "rebrand.ly", "shorturl.at", "tiny.cc", "rb.gy");
+    static final String OUTLOOK_SAFELINKS = "outlook-safelinks";
+    private static final String SAFELINKS_DOMAIN = "safelinks.protection.outlook.com";
 
     public LinkReport analyze(MimeMessage message) {
         EmailContent content;
@@ -105,10 +109,14 @@ public class LinkExtractor {
     }
 
     private static void addLink(Map<String, LinkInfo> links, String rawUrl, String displayText, boolean fromHtml) {
-        String url = rawUrl == null ? "" : rawUrl.strip();
-        String lower = url.toLowerCase(Locale.ROOT);
-        if (!(lower.startsWith("http://") || lower.startsWith("https://")) || links.containsKey(url)) {
-            return; // mailto:, tel:, #anchors and duplicates are skipped
+        String original = rawUrl == null ? "" : rawUrl.strip();
+        if (!isWebUrl(original)) {
+            return; // mailto:, tel: and #anchors are skipped
+        }
+        UnwrappedUrl unwrapped = unwrap(original);
+        String url = unwrapped.url();
+        if (links.containsKey(url)) {
+            return; // duplicates are skipped
         }
         String host = hostOf(url);
         if (host == null) {
@@ -126,7 +134,49 @@ public class LinkExtractor {
                 + (ipHost ? FindingCode.IP_AS_HOST.points() : 0)
                 + (punycode ? FindingCode.PUNYCODE_DOMAIN.points() : 0);
 
-        links.put(url, new LinkInfo(url, host, text, fromHtml, textMismatch, shortener, ipHost, punycode, points));
+        links.put(url, new LinkInfo(url, host, unwrapped.wrappedBy(), text, fromHtml,
+                textMismatch, shortener, ipHost, punycode, points));
+    }
+
+    /*
+     Outlook rewrites every link as https://<region>.safelinks.protection.outlook.com/?url=<real link>&data=...
+     Every check must look at the real link, not at Microsoft's wrapper. The real link is only decoded
+     from the text, never visited. A missing or invalid url parameter keeps the original link.
+     */
+    static UnwrappedUrl unwrap(String url) {
+        UnwrappedUrl original = new UnwrappedUrl(url, null);
+        String host = hostOf(url);
+        if (host == null || !(host.equals(SAFELINKS_DOMAIN) || host.endsWith("." + SAFELINKS_DOMAIN))) {
+            return original;
+        }
+        String query;
+        try {
+            query = new URI(url).getRawQuery();
+        } catch (URISyntaxException ex) {
+            return original;
+        }
+        if (query == null) {
+            return original;
+        }
+        for (String parameter : query.split("&")) {
+            if (parameter.regionMatches(true, 0, "url=", 0, 4)) {
+                try {
+                    String real = URLDecoder.decode(parameter.substring(4), StandardCharsets.UTF_8).strip();
+                    return isWebUrl(real) && hostOf(real) != null ? new UnwrappedUrl(real, OUTLOOK_SAFELINKS) : original;
+                } catch (IllegalArgumentException ex) {
+                    return original; // malformed %-escape
+                }
+            }
+        }
+        return original;
+    }
+
+    record UnwrappedUrl(String url, String wrappedBy) {
+    }
+
+    private static boolean isWebUrl(String url) {
+        String lower = url.toLowerCase(Locale.ROOT);
+        return lower.startsWith("http://") || lower.startsWith("https://");
     }
 
     /*
