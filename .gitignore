@@ -36,3 +36,5 @@ build/
 .env
 .idea/
 target/
+evaluation/samples/
+postman/
