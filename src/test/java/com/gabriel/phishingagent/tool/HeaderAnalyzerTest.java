@@ -131,6 +131,22 @@ class HeaderAnalyzerTest {
         assertThat(report.mailer()).isEqualTo("PHPMailer 6.9.1");
     }
 
+    @Test
+    void readsRawUtf8Headers() {
+        HeaderReport report = analyzer.analyze(message("""
+                From: "UPS Express Alert" <alert@𝐔𝐏𝐒-client-87515088.𝗻𝗹>
+                Reply-To: <no-reply@team-𝐔𝐏𝐒.nl>
+                Subject: Test
+
+                Body
+                """));
+
+        // Mathematical bold letters have no lowercase form, so they stay as they are
+        assertThat(report.fromDomain()).isEqualTo("𝐔𝐏𝐒-client-87515088.𝗻𝗹");
+        assertThat(report.fromDisplayName()).isEqualTo("UPS Express Alert");
+        assertThat(report.replyToDomain()).isEqualTo("team-𝐔𝐏𝐒.nl");
+    }
+
     private static MimeMessage message(String eml) {
         return new EmlParser().parse("test.eml", eml.getBytes(StandardCharsets.UTF_8)).message();
     }

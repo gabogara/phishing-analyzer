@@ -44,9 +44,10 @@ public class EmlParser {
 
     private static MimeMessage readMessage(byte[] content) {
         try {
-            // A Session with empty properties: Jakarta Mail only parses, it never connects anywhere
-            MimeMessage message = new MimeMessage(
-                    Session.getInstance(new Properties()), new ByteArrayInputStream(content));
+            // A Session without server settings: Jakarta Mail only parses, it never connects anywhere
+            Properties props = new Properties();
+            props.setProperty("mail.mime.allowutf8", "true"); // RFC 6532: headers may be raw UTF-8
+            MimeMessage message = new MimeMessage(Session.getInstance(props), new ByteArrayInputStream(content));
 
             for (String header : IDENTIFYING_HEADERS) {
                 if (message.getHeader(header) != null) {
