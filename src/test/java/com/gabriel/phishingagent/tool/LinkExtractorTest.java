@@ -148,6 +148,17 @@ class LinkExtractorTest {
     }
 
     @Test
+    void repeatedUrlKeepsTheMostSuspiciousLink() {
+        LinkReport report = extractor.analyze(htmlMessage("""
+                <a href="https://na01.safelinks.protection.outlook.com/?url=http%3A%2F%2Fhomtail.online%2Foffer&amp;data=05%7C01">Klik hier</a>
+                <a href="https://na01.safelinks.protection.outlook.com/?url=http%3A%2F%2Fhomtail.online%2Foffer&amp;data=05%7C02">www.direct-deals.nl</a>
+                """));
+
+        assertThat(report.links()).extracting(link -> link.url()).containsExactly("http://homtail.online/offer");
+        assertThat(codes(extractor.findings(report, 1L))).containsExactly(FindingCode.LINK_TEXT_MISMATCH);
+    }
+
+    @Test
     void normalLinkIsNotUnwrapped() {
         LinkReport report = extractor.analyze(htmlMessage(
                 "<a href=\"https://example.com/help?url=https%3A%2F%2Fother.example\">Help</a>"));

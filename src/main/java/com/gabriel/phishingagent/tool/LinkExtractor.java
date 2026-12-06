@@ -115,9 +115,6 @@ public class LinkExtractor {
         }
         UnwrappedUrl unwrapped = unwrap(original);
         String url = unwrapped.url();
-        if (links.containsKey(url)) {
-            return; // duplicates are skipped
-        }
         String host = hostOf(url);
         if (host == null) {
             return; // an unparseable link is skipped and never fails the check
@@ -134,8 +131,11 @@ public class LinkExtractor {
                 + (ipHost ? FindingCode.IP_AS_HOST.points() : 0)
                 + (punycode ? FindingCode.PUNYCODE_DOMAIN.points() : 0);
 
-        links.put(url, new LinkInfo(url, host, unwrapped.wrappedBy(), text, fromHtml,
-                textMismatch, shortener, ipHost, punycode, points));
+        LinkInfo link = new LinkInfo(url, host, unwrapped.wrappedBy(), text, fromHtml,
+                textMismatch, shortener, ipHost, punycode, points);
+        // Same real URL twice (common after unwrapping SafeLinks): keep the most suspicious link,
+        // so a deceptive link text is never lost behind a harmless "Click here". On a tie the first one stays.
+        links.merge(url, link, (kept, incoming) -> incoming.points() > kept.points() ? incoming : kept);
     }
 
     /*
