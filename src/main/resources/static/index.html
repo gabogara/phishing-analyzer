@@ -1,0 +1,67 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Phishing Analyzer</title>
+  <link rel="stylesheet" href="css/styles.css">
+</head>
+<body>
+  <header class="header">
+    <h1 class="title">Phishing Analyzer</h1>
+    <p class="subtitle">Upload a suspicious email (.eml) to see how risky it is, and why.</p>
+  </header>
+
+  <main class="page">
+    <section class="card form">
+      <div class="field">
+        <label class="label" for="apiKey">API key</label>
+        <input class="input" id="apiKey" type="password" autocomplete="off" placeholder="Paste the API key">
+      </div>
+
+      <div class="field">
+        <label class="label" for="emlFile">Email file (.eml)</label>
+        <input class="input" id="emlFile" type="file" accept=".eml">
+      </div>
+
+      <button class="button" id="analyzeBtn" type="button">Analyze</button>
+      <p id="status" class="status" role="status"></p>
+    </section>
+
+    <section id="result" class="card" hidden>
+      <div class="verdict">
+        <div id="level" class="badge"></div>
+        <div class="gauge">
+          <div id="scoreText" class="score"></div>
+          <div class="bar"><div id="barFill" class="bar-fill"></div></div>
+          <p id="floorText" class="note"></p>
+          <p id="coverageText" class="note"></p>
+        </div>
+      </div>
+      <p id="subjectText" class="muted"></p>
+
+      <h2>Why?</h2>
+      <ul id="reasons" class="reasons"></ul>
+      <p id="noReasons" class="muted" hidden>No risk signals were found.</p>
+      <p id="breakdown" class="note"></p>
+
+      <h2>Decision (Java)</h2>
+      <p id="javaSummary"></p>
+
+      <h2>AI explanation</h2>
+      <p class="note">Interpretation, not verified evidence.</p>
+      <p id="aiExplanation"></p>
+
+      <details id="discardedBox" class="box" hidden>
+        <summary class="box-title">AI suggestions rejected by Java (<span id="discardedCount"></span>)</summary>
+        <ul id="discarded"></ul>
+      </details>
+
+      <details class="box">
+        <summary class="box-title">Technical evidence (tool calls)</summary>
+        <div id="toolCalls"></div>
+      </details>
+    </section>
+  </main>
+</body>
+</html>
