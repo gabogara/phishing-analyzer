@@ -178,7 +178,7 @@ Copy `.env.example` to `.env` (ignored by Git).
 | `IPINFO_TOKEN` | No | Without it, `ipInfo` fails and coverage is PARTIAL |
 | `VIRUSTOTAL_API_KEY` | No | Without it, `reputation` (critical) fails |
 
-The app does not start without `APP_API_KEY` or `ANTHROPIC_API_KEY`. Deployment: [docs/deployment.md](docs/deployment.md) (Elastic Beanstalk + RDS).
+The app does not start without `APP_API_KEY` or `ANTHROPIC_API_KEY`. Deployment: [docs/deployment.md](docs/deployment.md) (CloudFront + Elastic Beanstalk + RDS).
 
 ---
 
@@ -208,7 +208,7 @@ Full results per sample: [docs/evaluation.md](docs/evaluation.md).
 - **The AI is not deterministic:** almost identical emails can get different AI findings.
 - **Headers are declared data:** authentication results are read from `Authentication-Results`, not computed.
 - **VirusTotal free tier** allows 4 requests per minute; bursts can make the result INCONCLUSIVE.
-- **No HTTPS in the deployed environment yet:** the API key travels unencrypted, so run the page locally or rotate the key after using it on AWS.
+- **HTTPS ends at CloudFront:** the browser connects over HTTPS, but CloudFront reaches Elastic Beanstalk over HTTP, and the Elastic Beanstalk URL still answers over HTTP. Use only the CloudFront URL.
 
 **Roadmap**
 
@@ -216,7 +216,7 @@ Full results per sample: [docs/evaluation.md](docs/evaluation.md).
 - [ ] An AI agent that chooses additional domains to investigate
 - [ ] Unwrap more URL rewriters (Proofpoint, Mimecast) and use the Public Suffix List
 - [x] Simple web interface
-- [ ] HTTPS in the deployed environment
+- [x] HTTPS in the deployed environment (CloudFront)
 
 ---
 
@@ -227,7 +227,7 @@ Full results per sample: [docs/evaluation.md](docs/evaluation.md).
 | [docs/risk-policy.md](docs/risk-policy.md) | Every finding and its points, floors, coverage and INCONCLUSIVE |
 | [docs/security.md](docs/security.md) | AI safeguards, the 8 validation rules, security measures, data sent to external services |
 | [docs/evaluation.md](docs/evaluation.md) | Methodology, the SafeLinks bug and its fixes, results per sample |
-| [docs/deployment.md](docs/deployment.md) | AWS setup: Elastic Beanstalk, RDS, networking and secrets |
+| [docs/deployment.md](docs/deployment.md) | AWS setup: CloudFront, Elastic Beanstalk, RDS, networking and secrets |
 
 **Planning:** project board on [Trello](https://trello.com/b/lUjVQQb0/phishing-detector).
 
@@ -235,7 +235,7 @@ Full results per sample: [docs/evaluation.md](docs/evaluation.md).
 
 ## Tech stack
 
-Java 21 · Spring Boot 4.2 · PostgreSQL 16 · Flyway · Jakarta Mail · jsoup · LangChain4j + Anthropic Claude · JUnit 5 · Mockito · Docker Compose · AWS Elastic Beanstalk and RDS
+Java 21 · Spring Boot 4.2 · PostgreSQL 16 · Flyway · Jakarta Mail · jsoup · LangChain4j + Anthropic Claude · JUnit 5 · Mockito · Docker Compose · AWS CloudFront, Elastic Beanstalk and RDS
 
 ## Acknowledgements
 
