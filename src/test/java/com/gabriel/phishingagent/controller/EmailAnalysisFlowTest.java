@@ -40,6 +40,8 @@ import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.forwardedUrl;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -132,6 +134,24 @@ class EmailAnalysisFlowTest {
         mockMvc.perform(multipart("/api/analyses").file(file).header(ApiKeyFilter.HEADER_NAME, API_KEY))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.title").value("Invalid email file"));
+    }
+
+    @Test
+    void webPageIsPublicWithoutApiKey() throws Exception {
+        // The API key filter only protects /api/**: the page must load so the user can type the key
+        mockMvc.perform(get("/"))
+                .andExpect(status().isOk())
+                .andExpect(forwardedUrl("index.html"));
+
+        mockMvc.perform(get("/index.html"))
+                .andExpect(status().isOk())
+                .andExpect(content().string(containsString("id=\"analyzeBtn\"")));
+
+        mockMvc.perform(get("/css/styles.css"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get("/js/app.js"))
+                .andExpect(status().isOk());
     }
 
     @Test
