@@ -12,7 +12,7 @@ A Spring Boot REST API that analyzes a suspicious email (`.eml`) and returns an 
 > [!IMPORTANT]
 > This is a **risk assessment, not proof of fraud**. A LOW result does not mean an email is safe.
 
-**Contents:** [Quick start](#quick-start) · [Why this design](#why-this-design) · [How it works](#how-it-works) · [Data model](#data-model) · [API](#api) · [Configuration](#configuration) · [Evaluation](#evaluation) · [Limitations and roadmap](#limitations-and-roadmap) · [Documentation](#documentation)
+**Contents:** [Quick start](#quick-start) · [Why this design](#why-this-design) · [How it works](#how-it-works) · [Data model](#data-model) · [Web page](#web-page) · [API](#api) · [Configuration](#configuration) · [Evaluation](#evaluation) · [Limitations and roadmap](#limitations-and-roadmap) · [Documentation](#documentation)
 
 ---
 
@@ -29,6 +29,8 @@ curl -s -H "X-API-Key: $APP_API_KEY" \
   -F "file=@src/test/resources/emails/no-link-reply-to.eml" \
   http://localhost:8080/api/analyses
 ```
+
+Or open `http://localhost:8080/` in a browser, paste the API key and upload a `.eml` file (see [Web page](#web-page)).
 
 Run the tests with `./mvnw test`. External services are mocked, so tests never touch the network or cost money.
 
@@ -114,6 +116,19 @@ Full schema: [V1__create_initial_schema.sql](src/main/resources/db/migration/V1_
 
 ---
 
+## Web page
+
+A simple page at `/` lets someone without Postman upload a `.eml` file and read the result: the level, the score, each finding with its evidence, the Java decision, the AI explanation, the AI suggestions that Java rejected, and every tool call.
+
+![Web page: a MEDIUM result with two Java findings and one validated AI finding](docs/images/web-page.png)
+
+- **The API key is typed in the page and never stored.** It stays in memory only while the page is open and is sent only in the `X-API-Key` header.
+- **The page is public; the API is not.** `ApiKeyFilter` protects `/api/**` only, so the page can load before the key is entered.
+- **Email content is shown as plain text.** The subject, quotes and AI explanation may come from an attacker, so the page never renders them as HTML.
+- **No build step:** plain HTML, CSS and JavaScript in [src/main/resources/static](src/main/resources/static), served by Spring Boot from the same origin as the API.
+
+---
+
 ## API
 
 All `/api` endpoints require `X-API-Key: <your key>`. Errors use RFC 9457 `ProblemDetail` and never include stack traces.
@@ -193,13 +208,14 @@ Full results per sample: [docs/evaluation.md](docs/evaluation.md).
 - **The AI is not deterministic:** almost identical emails can get different AI findings.
 - **Headers are declared data:** authentication results are read from `Authentication-Results`, not computed.
 - **VirusTotal free tier** allows 4 requests per minute; bursts can make the result INCONCLUSIVE.
+- **No HTTPS in the deployed environment yet:** the API key travels unencrypted, so run the page locally or rotate the key after using it on AWS.
 
 **Roadmap**
 
 - [ ] Detect duplicate uploads by SHA-256 and return the existing analysis
 - [ ] An AI agent that chooses additional domains to investigate
 - [ ] Unwrap more URL rewriters (Proofpoint, Mimecast) and use the Public Suffix List
-- [ ] Simple web interface (today: curl or Postman)
+- [x] Simple web interface
 - [ ] HTTPS in the deployed environment
 
 ---
