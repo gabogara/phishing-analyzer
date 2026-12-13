@@ -1,0 +1,13 @@
+From: "GitHub" <noreply@github.com>
+To: user@example.com
+Subject: [GitHub] Please review your SSH keys
+Message-ID: <ssh-review-1@github.com>
+Date: Fri, 04 Dec 2026 11:00:00 +0000
+Authentication-Results: mx.example.com; spf=pass smtp.mailfrom=github.com; dkim=pass header.d=github.com; dmarc=pass header.from=github.com
+MIME-Version: 1.0
+Content-Type: text/html; charset=UTF-8
+
+<p>Hi,</p>
+<p>This is a periodic reminder to review the SSH keys on your account.</p>
+<p><a href="https://na01.safelinks.protection.outlook.com/?url=https%3A%2F%2Fgithub.com%2Fsettings%2Fkeys&amp;data=05%7C02%7Cuser%40example.com&amp;reserved=0">https://github.com/settings/keys</a></p>
+<p>GitHub will never ask for your password by email.</p>

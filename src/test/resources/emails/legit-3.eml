@@ -1,0 +1,18 @@
+From: "Stripe" <receipts@stripe.com>
+To: billing@example.com
+Subject: Your receipt from Example Store #1042
+Message-ID: <receipt-1042@stripe.com>
+Date: Fri, 04 Dec 2026 10:05:00 +0000
+Authentication-Results: mx.example.com; spf=pass smtp.mailfrom=stripe.com; dkim=pass header.d=stripe.com; dmarc=pass header.from=stripe.com
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+
+Receipt from Example Store
+
+Amount paid: $24.00
+Date paid: December 4, 2026
+Payment method: Visa ending in 4242
+
+You can view this receipt at https://dashboard.stripe.com/receipts
+
+If you have questions, contact Example Store support.
