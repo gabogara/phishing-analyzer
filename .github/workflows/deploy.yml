@@ -1,0 +1,67 @@
+name: Deploy
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy
+  cancel-in-progress: false
+
+jobs:
+  ci:
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: ci
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+
+    env:
+      VERSION_LABEL: ${{ github.sha }}-${{ github.run_attempt }}
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: app-jar
+
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Upload the jar to S3
+        run: |
+          JAR=$(ls phishing-agent-*.jar)
+          aws s3 cp "$JAR" "s3://${{ vars.EB_S3_BUCKET }}/phishing-agent/$VERSION_LABEL.jar"
+
+      - name: Create the application version
+        run: |
+          aws elasticbeanstalk create-application-version \
+            --application-name "${{ vars.EB_APPLICATION }}" \
+            --version-label "$VERSION_LABEL" \
+            --description "${GITHUB_SHA::7}" \
+            --source-bundle S3Bucket="${{ vars.EB_S3_BUCKET }}",S3Key="phishing-agent/$VERSION_LABEL.jar"
+
+      - name: Deploy to Elastic Beanstalk
+        run: |
+          aws elasticbeanstalk update-environment \
+            --environment-name "${{ vars.EB_ENVIRONMENT }}" \
+            --version-label "$VERSION_LABEL"
+          aws elasticbeanstalk wait environment-updated \
+            --environment-names "${{ vars.EB_ENVIRONMENT }}"
+
+      - name: Check the deployed version
+        run: |
+          read -r STATUS HEALTH DEPLOYED < <(aws elasticbeanstalk describe-environments \
+            --environment-names "${{ vars.EB_ENVIRONMENT }}" \
+            --query "Environments[0].[Status,Health,VersionLabel]" --output text)
+          echo "Status: $STATUS · Health: $HEALTH · Version: $DEPLOYED"
+          test "$DEPLOYED" = "$VERSION_LABEL"
+          test "$HEALTH" != "Red"

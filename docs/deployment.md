@@ -25,6 +25,31 @@ APP_API_KEY=...                  # different from the local key
 # Upload target/phishing-agent-0.0.1-SNAPSHOT.jar in the Elastic Beanstalk console
 ```
 
+## CI/CD with GitHub Actions
+
+| Workflow | Runs on | What it does |
+|---|---|---|
+| [CI](../.github/workflows/ci.yml) | Every push to `main` and every pull request | Builds with `./mvnw verify` against a PostgreSQL 16 service and keeps the jar for 7 days |
+| [Deploy](../.github/workflows/deploy.yml) | Manually, from the Actions tab, on `main` only | Runs CI, uploads the jar to S3, creates an application version and deploys it to Elastic Beanstalk |
+
+CI needs no secrets: the tests mock every external service, so the API keys are placeholders.
+
+Deploy signs in to AWS with OpenID Connect, so no AWS access keys are stored in GitHub. Before the first run:
+
+1. In IAM, add the identity provider `token.actions.githubusercontent.com` with audience `sts.amazonaws.com`.
+2. Create a role that trusts it only for this repository's `production` environment (`repo:gabogara/phishing-analyzer:environment:production`), with the `AdministratorAccess-AWSElasticBeanstalk` policy.
+3. In the repository settings, create the environment `production` and add these variables:
+
+| Variable | Example |
+|---|---|
+| `AWS_ROLE_ARN` | `arn:aws:iam::<account-id>:role/github-deploy` |
+| `AWS_REGION` | `us-east-1` |
+| `EB_APPLICATION` | Elastic Beanstalk application name |
+| `EB_ENVIRONMENT` | Elastic Beanstalk environment name |
+| `EB_S3_BUCKET` | `elasticbeanstalk-<region>-<account-id>` |
+
+The application's own secrets stay in the Elastic Beanstalk environment properties; the workflow never reads them.
+
 ## HTTPS with CloudFront
 
 AWS does not issue certificates for the default `elasticbeanstalk.com` address, so CloudFront provides the HTTPS URL (`https://<id>.cloudfront.net`) without a custom domain.
