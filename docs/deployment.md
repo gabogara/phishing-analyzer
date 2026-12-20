@@ -37,7 +37,7 @@ CI needs no secrets: the tests mock every external service, so the API keys are 
 Deploy signs in to AWS with OpenID Connect, so no AWS access keys are stored in GitHub. Before the first run:
 
 1. In IAM, add the identity provider `token.actions.githubusercontent.com` with audience `sts.amazonaws.com`.
-2. Create a role that trusts it only for this repository's `production` environment (`repo:gabogara/phishing-analyzer:environment:production`), with the `AdministratorAccess-AWSElasticBeanstalk` policy.
+2. Create a role that trusts it only for this repository's `production` environment, with the `AdministratorAccess-AWSElasticBeanstalk` policy. The trust policy must match the `sub` claim GitHub sends, which for this repository uses immutable IDs: `repo:gabogara@46224764/phishing-analyzer@1467363255:environment:production`. Check the prefix with `gh api repos/gabogara/phishing-analyzer/actions/oidc/customization/sub`; the older `repo:gabogara/phishing-analyzer:...` format is rejected.
 3. In the repository settings, create the environment `production` and add these variables:
 
 | Variable | Example |
