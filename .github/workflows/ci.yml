@@ -1,0 +1,65 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: phishing_agent
+          POSTGRES_USER: phishing
+          POSTGRES_PASSWORD: phishing
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U phishing -d phishing_agent"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
+    env:
+      DB_URL: jdbc:postgresql://localhost:5432/phishing_agent
+      DB_USER: phishing
+      DB_PASSWORD: phishing
+      APP_API_KEY: ci-placeholder
+      ANTHROPIC_API_KEY: ci-placeholder
+      IPINFO_TOKEN: ci-placeholder
+      VIRUSTOTAL_API_KEY: ci-placeholder
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: corretto
+          java-version: "21"
+          cache: maven
+
+      - name: Build and test
+        run: ./mvnw -B verify
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports
+          path: target/surefire-reports/
+
+      - name: Upload jar
+        uses: actions/upload-artifact@v4
+        with:
+          name: app-jar
+          path: target/phishing-agent-*.jar
+          if-no-files-found: error
+          retention-days: 7
